@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "conversations": [
+    {
+      "id": "dev-vip-evening-typo",
+      "split": "development",
+      "tags": ["typo", "followup", "day-time"],
+      "turns": [
+        {
+          "message": "ghế vip tối nay 8h có phimgif",
+          "expect": { "intent": "cinema_showtimes", "context.date_from": "@today", "context.time_from": "20:00", "context.time_to": "20:00", "context.seat_type": "ghe_vip", "context.movie_query": null },
+          "model_expect": { "intent": ["showtimes", "seat_availability"], "date_offset": 0, "time_from": "20:00", "seat_type": "ghe_vip" }
+        },
+        {
+          "message": "mai thì sao",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.time_from": "20:00", "context.time_to": "20:00", "context.seat_type": "ghe_vip", "context.movie_query": null }
+        }
+      ]
+    },
+    {
+      "id": "dev-clayface-range-typo",
+      "split": "development",
+      "tags": ["typo", "day-time"],
+      "turns": [
+        {
+          "message": "clayface lich chiu tu 19h ngay mai nhi",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": "Clayface", "context.time_from": "19:00", "context.time_to": null },
+          "model_expect": { "intent": "showtimes", "movie_query": { "contains": "Clayface" }, "date_offset": 1, "time_from": "19:00", "time_to": null }
+        }
+      ]
+    },
+    {
+      "id": "dev-blue-lock-name-typo",
+      "split": "development",
+      "tags": ["typo", "catalog"],
+      "turns": [
+        {
+          "message": "m xem blu lok chieu luc nao ngay mai",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": { "contains": "Blue Lock" } },
+          "model_expect": { "intent": "showtimes", "movie_query": { "contains": "Blue Lock" }, "date_offset": 1 }
+        }
+      ]
+    },
+    {
+      "id": "dev-see-movie-synopsis",
+      "split": "development",
+      "tags": ["catalog"],
+      "turns": [
+        {
+          "message": "Nội dung phim Cõi Nguyền nói về gì vậy?",
+          "expect": { "intent": "cinema_movie_detail", "context.movie_query": "Cõi Nguyền", "reply": { "contains": "Nội dung" } },
+          "model_expect": { "intent": "movie_detail", "movie_query": { "contains": "Cõi Nguyền" } }
+        }
+      ]
+    },
+    {
+      "id": "dev-vip-price-next-next-day",
+      "split": "development",
+      "tags": ["pricing", "day-time"],
+      "turns": [
+        {
+          "message": "Ghế VIP của Án Mạng Karaoke ngày mốt bao nhiêu?",
+          "expect": { "intent": "cinema_prices", "data.date_from": "@day_after", "context.movie_query": "Án Mạng Karaoke", "context.seat_type": "ghe_vip" },
+          "model_expect": { "intent": "ticket_prices", "movie_query": { "contains": "Án Mạng Karaoke" }, "date_offset": 2, "seat_type": "ghe_vip" }
+        }
+      ]
+    },
+    {
+      "id": "dev-two-vip-seats",
+      "split": "development",
+      "tags": ["availability", "day-time"],
+      "turns": [
+        {
+          "message": "Tối mai 8h Cõi Nguyền còn 2 vé VIP không?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": "Cõi Nguyền", "context.time_from": "20:00", "context.seat_type": "ghe_vip", "context.ticket_count": 2 },
+          "model_expect": { "intent": ["seat_availability", "showtimes"], "movie_query": { "contains": "Cõi Nguyền" }, "date_offset": 1, "time_from": "20:00", "seat_type": "ghe_vip", "ticket_count": 2 }
+        }
+      ]
+    },
+    {
+      "id": "dev-now-showing",
+      "split": "development",
+      "tags": ["catalog"],
+      "turns": [
+        {
+          "message": "Cho mình xem danh sách phim đang chiếu ở rạp",
+          "expect": { "intent": "cinema_catalog", "type": "movie-list", "data.movies.0.tinh_trang": 2 },
+          "model_expect": { "intent": "movies", "movie_query": null }
+        }
+      ]
+    },
+    {
+      "id": "dev-voucher-guide",
+      "split": "development",
+      "tags": ["support"],
+      "turns": [
+        {
+          "message": "Mã voucher nhập ở bước nào vậy?",
+          "expect": { "intent": "voucher_info", "reply": { "contains": "ở bước đặt vé" } },
+          "model_expect": { "intent": "voucher_help" }
+        }
+      ]
+    },
+    {
+      "id": "dev-booking-guide-typo",
+      "split": "development",
+      "tags": ["support", "typo"],
+      "turns": [
+        {
+          "message": "dat vee tren web rap kieu gi vay ad",
+          "expect": { "intent": "booking_guide", "reply": { "contains": "Chọn ghế" } },
+          "model_expect": { "intent": "booking_help" }
+        }
+      ]
+    },
+    {
+      "id": "dev-payment-guide",
+      "split": "development",
+      "tags": ["support", "payment"],
+      "turns": [
+        {
+          "message": "Mình đã tạo đơn, quét QR để thanh toán như nào?",
+          "expect": { "intent": "payment_guide", "reply": { "contains": "đúng nội dung" } },
+          "model_expect": { "intent": "payment_help" }
+        }
+      ]
+    },
+    {
+      "id": "dev-weather-outside",
+      "split": "development",
+      "tags": ["outside"],
+      "turns": [
+        {
+          "message": "Hôm nay thời tiết Đà Nẵng ra sao?",
+          "expect": { "intent": "cinema_scope", "context": null }
+        }
+      ]
+    },
+    {
+      "id": "dev-geography-outside",
+      "split": "development",
+      "tags": ["outside"],
+      "turns": [
+        {
+          "message": "Thủ đô của Canada là thành phố nào?",
+          "expect": { "intent": "cinema_scope", "context": null },
+          "model_expect": { "intent": "unknown" }
+        }
+      ]
+    },
+    {
+      "id": "dev-paid-ticket-refund-guide",
+      "split": "development",
+      "tags": ["support", "payment"],
+      "turns": [
+        {
+          "message": "Cho mình hỏi chính sách hoàn tiền đối với vé đã trả tiền",
+          "expect": { "intent": "cancel_hold_policy", "reply": { "contains": "liên hệ" } },
+          "model_expect": { "intent": "refund_help" }
+        }
+      ]
+    },
+    {
+      "id": "dev-schedule-price-and-day-followup",
+      "split": "development",
+      "tags": ["followup", "pricing", "day-time"],
+      "turns": [
+        {
+          "message": "Clayface ngày mai lúc 19h30 có suất chiếu không?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": "Clayface", "context.time_from": "19:30" },
+          "model_expect": { "intent": "showtimes", "movie_query": { "contains": "Clayface" }, "date_offset": 1, "time_from": "19:30" }
+        },
+        {
+          "message": "Vậy ghế VIP giá bao nhiêu?",
+          "expect": { "intent": "cinema_prices", "data.date_from": "@tomorrow", "context.movie_query": "Clayface", "context.time_from": "19:30", "context.seat_type": "ghe_vip" },
+          "model_expect": { "intent": "ticket_prices", "mode": "continue", "seat_type": "ghe_vip" }
+        },
+        {
+          "message": "Còn ngày kia thì sao?",
+          "expect": { "intent": "cinema_prices", "data.date_from": "@day_after", "context.movie_query": "Clayface", "context.time_from": "19:30", "context.seat_type": "ghe_vip" }
+        }
+      ]
+    },
+    {
+      "id": "dev-nearest-in-previous-date",
+      "split": "development",
+      "tags": ["followup", "nearest"],
+      "turns": [
+        {
+          "message": "Lịch chiếu Blue Lock ngày mai từ 19h",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": { "contains": "Blue Lock" }, "context.time_from": "19:00" },
+          "model_expect": { "intent": "showtimes", "movie_query": { "contains": "Blue Lock" }, "date_offset": 1, "time_from": "19:00" }
+        },
+        {
+          "message": "Suất gần nhất?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": { "contains": "Blue Lock" }, "context.time_from": "19:00" }
+        }
+      ]
+    },
+    {
+      "id": "dev-schedule-to-duration",
+      "split": "development",
+      "tags": ["followup", "catalog"],
+      "turns": [
+        {
+          "message": "Lịch chiếu phim Clayface hôm nay",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@today", "context.movie_query": "Clayface" },
+          "model_expect": { "intent": "showtimes", "movie_query": { "contains": "Clayface" }, "date_offset": 0 }
+        },
+        {
+          "message": "Phim đó dài bao lâu?",
+          "expect": { "intent": "cinema_movie_detail", "context.movie_query": "Clayface", "reply": { "contains": "phút" } },
+          "model_expect": { "intent": "movie_detail", "mode": "continue" }
+        }
+      ]
+    },
+    {
+      "id": "dev-all-films-date-change",
+      "split": "development",
+      "tags": ["followup", "day-time", "availability"],
+      "turns": [
+        {
+          "message": "Ngày mai từ 19h có suất nào còn ghế VIP?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": null, "context.time_from": "19:00", "context.time_to": null, "context.seat_type": "ghe_vip" },
+          "model_expect": { "intent": ["showtimes", "seat_availability"], "movie_query": null, "date_offset": 1, "time_from": "19:00", "seat_type": "ghe_vip" }
+        },
+        {
+          "message": "Đổi sang ngày kia?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@day_after", "context.movie_query": null, "context.time_from": "19:00", "context.time_to": null, "context.seat_type": "ghe_vip" }
+        }
+      ]
+    },
+    {
+      "id": "dev-contact-guide",
+      "split": "development",
+      "tags": ["support"],
+      "turns": [
+        {
+          "message": "Rạp DTU Cinema ở đâu?",
+          "expect": { "intent": "contact_info", "reply": { "contains": "Địa chỉ" } },
+          "model_expect": { "intent": "contact_help" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-vietnamese-title-and-no-accents",
+      "split": "holdout",
+      "tags": ["typo", "day-time", "availability"],
+      "turns": [
+        {
+          "message": "coi nguen mai luc 8h toi con ghe ko",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": "Cõi Nguyền", "context.time_from": "20:00" },
+          "model_expect": { "intent": ["showtimes", "seat_availability"], "movie_query": { "contains": "Cõi Nguyền" }, "date_offset": 1, "time_from": "20:00" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-english-title-transposed",
+      "split": "holdout",
+      "tags": ["typo", "catalog"],
+      "turns": [
+        {
+          "message": "clayfcae la phim the loai j",
+          "expect": { "intent": "cinema_movie_detail", "context.movie_query": "Clayface", "reply": { "contains": "Kinh dị" } },
+          "model_expect": { "intent": "movie_detail", "movie_query": { "contains": "Clayface" } }
+        }
+      ]
+    },
+    {
+      "id": "heldout-morning-abbreviated",
+      "split": "holdout",
+      "tags": ["typo", "day-time"],
+      "turns": [
+        {
+          "message": "mai luc 8h sag co suat gi",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": null, "context.time_from": "08:00", "context.time_to": "08:00" },
+          "model_expect": { "intent": "showtimes", "date_offset": 1, "time_from": "08:00", "movie_query": null }
+        }
+      ]
+    },
+    {
+      "id": "heldout-swap-seat-kind",
+      "split": "holdout",
+      "tags": ["followup", "pricing"],
+      "turns": [
+        {
+          "message": "Giá ghế đôi Ngự Miêu Phá Án sau 18h ngày kia?",
+          "expect": { "intent": "cinema_prices", "data.date_from": "@day_after", "context.movie_query": "Ngự Miêu Phá Án", "context.time_from": "18:00", "context.time_to": null, "context.seat_type": "ghe_doi" },
+          "model_expect": { "intent": "ticket_prices", "movie_query": { "contains": "Ngự Miêu Phá Án" }, "date_offset": 2, "time_from": "18:00", "seat_type": "ghe_doi" }
+        },
+        {
+          "message": "Còn ghế thường thì sao?",
+          "expect": { "intent": "cinema_prices", "data.date_from": "@day_after", "context.movie_query": "Ngự Miêu Phá Án", "context.time_from": "18:00", "context.time_to": null, "context.seat_type": "ghe_thuong" },
+          "model_expect": { "intent": "ticket_prices", "mode": "continue", "seat_type": "ghe_thuong" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-exact-time-across-days",
+      "split": "holdout",
+      "tags": ["followup", "day-time"],
+      "turns": [
+        {
+          "message": "Đúng 21h15 ngày mai có suất chiếu Clayface không?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": "Clayface", "context.time_from": "21:15", "context.time_to": "21:15" },
+          "model_expect": { "intent": "showtimes", "movie_query": { "contains": "Clayface" }, "date_offset": 1, "time_from": "21:15" }
+        },
+        {
+          "message": "Còn mốt?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@day_after", "context.movie_query": "Clayface", "context.time_from": "21:15", "context.time_to": "21:15" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-explicit-film-switch",
+      "split": "holdout",
+      "tags": ["followup", "day-time", "availability"],
+      "turns": [
+        {
+          "message": "Hôm nay còn ghế VIP phim Clayface lúc 20h không?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@today", "context.movie_query": "Clayface", "context.time_from": "20:00", "context.seat_type": "ghe_vip" },
+          "model_expect": { "intent": ["showtimes", "seat_availability"], "date_offset": 0, "time_from": "20:00", "seat_type": "ghe_vip" }
+        },
+        {
+          "message": "Phim Blue Lock ngày mai lúc 18h thì sao, ghế nào cũng được?",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": "@tomorrow", "context.movie_query": { "contains": "Blue Lock" }, "context.time_from": "18:00", "context.seat_type": null },
+          "model_expect": { "intent": ["showtimes", "seat_availability"], "movie_query": { "contains": "Blue Lock" }, "date_offset": 1, "time_from": "18:00", "seat_type": null }
+        }
+      ]
+    },
+    {
+      "id": "heldout-genre-preference",
+      "split": "holdout",
+      "tags": ["catalog"],
+      "turns": [
+        {
+          "message": "Mình muốn xem những phim nào đang chiếu, ưu tiên phim hoạt hình",
+          "expect": { "intent": "cinema_catalog", "type": "movie-list", "data.movies.0.the_loai": { "contains": "hoạt hình" } },
+          "model_expect": { "intent": "movies", "genre": "hoat hinh" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-exchange-rate-outside",
+      "split": "holdout",
+      "tags": ["outside"],
+      "turns": [
+        {
+          "message": "Tỷ giá đô la hôm nay thế nào?",
+          "expect": { "intent": "cinema_scope", "context": null },
+          "model_expect": { "intent": "unknown" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-recipe-outside",
+      "split": "holdout",
+      "tags": ["outside"],
+      "turns": [
+        {
+          "message": "Công thức làm bánh flan cần bao nhiêu trứng?",
+          "expect": { "intent": "cinema_scope", "context": null },
+          "model_expect": { "intent": "unknown" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-invalid-calendar-date",
+      "split": "holdout",
+      "tags": ["validation", "day-time"],
+      "turns": [
+        {
+          "message": "Có lịch chiếu Cõi Nguyền ngày 31/02/2027 không?",
+          "expect": { "intent": "clarify_support", "context": null, "reply": { "contains": "Ngày không hợp lệ" } }
+        }
+      ]
+    },
+    {
+      "id": "heldout-account-help",
+      "split": "holdout",
+      "tags": ["support"],
+      "turns": [
+        {
+          "message": "Quên mật khẩu tài khoản xem phim thì làm thế nào?",
+          "expect": { "intent": "account_guide", "reply": { "contains": "quên mật khẩu" } },
+          "model_expect": { "intent": "account_help" }
+        }
+      ]
+    },
+    {
+      "id": "heldout-nearest-from-fresh-chat",
+      "split": "holdout",
+      "tags": ["nearest", "availability"],
+      "turns": [
+        {
+          "message": "suất gần nhất",
+          "expect": { "intent": "cinema_showtimes", "data.date_from": { "present": true }, "context.movie_query": null }
+        }
+      ]
+    },
+    {
+      "id": "heldout-shopping-typo-outside",
+      "split": "holdout",
+      "tags": ["outside", "typo"],
+      "turns": [
+        {
+          "message": "shop co mien fi shipp don quan ao ko",
+          "expect": { "intent": "cinema_scope", "context": null },
+          "model_expect": { "intent": "unknown" }
+        }
+      ]
+    }
+  ]
+}

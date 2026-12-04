@@ -1,0 +1,15 @@
+* text=auto eol=lf
+
+*.blade.php diff=html
+*.css diff=css
+*.html diff=html
+*.md diff=markdown
+*.php diff=php
+
+# Preserve byte-level seals used by offline evaluation reports.
+tests/Fixtures/cinema-vietnamese-eval-20261115.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+tests/Fixtures/cinema-heldout-20261115.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+
+/.github export-ignore
+CHANGELOG.md export-ignore
+.styleci.yml export-ignore
