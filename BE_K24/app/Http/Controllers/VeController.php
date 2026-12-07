@@ -1145,6 +1145,13 @@ class VeController extends BaseController
                 'message'   => 'Bạn chưa đăng nhập'
             ]);
         }
+        if (!config('services.sepay.checkout_enabled')) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Thanh toán trực tuyến chưa được bật.',
+            ], 503);
+        }
+
         return $this->thanhToanAnToan($request, $user);
     }
     /**

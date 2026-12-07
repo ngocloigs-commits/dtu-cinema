@@ -6,8 +6,12 @@ use App\Models\DonHang;
 
 final class OrderPaymentDetails
 {
-    public static function forOrder(DonHang $order): array
+    public static function forOrder(DonHang $order): ?array
     {
+        if (!config('services.sepay.checkout_enabled')) {
+            return null;
+        }
+
         $bank = trim((string) config('services.sepay.bank_brand_name')) ?: 'MBBank';
         $bankCode = preg_replace('/\s+/', '', $bank);
         $account = trim((string) config('services.sepay.account_number'));

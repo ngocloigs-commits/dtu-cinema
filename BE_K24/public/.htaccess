@@ -19,6 +19,15 @@
     RewriteRule ^ %1 [L,R=301]
 
     # Send Requests To Front Controller...
+    # Serve Vue history routes when the frontend is bundled into the web service.
+    RewriteCond %{DOCUMENT_ROOT}/index.html -f
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{HTTP_ACCEPT} text/html [NC]
+    RewriteCond %{REQUEST_URI} !^/(api|up|docs|storage|uploads)(/|$) [NC]
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.html [L]
+
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]

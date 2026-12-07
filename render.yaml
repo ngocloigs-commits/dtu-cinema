@@ -1,0 +1,42 @@
+services:
+  - name: dtucinema-ngocloigs
+    type: web
+    runtime: docker
+    region: singapore
+    plan: free
+    healthCheckPath: /up
+    domains:
+      - dtucinema.id.vn
+    envVars:
+      - key: APP_NAME
+        value: DTUCinema
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: RENDER_APP_KEY
+        generateValue: true
+      - key: DB_CONNECTION
+        value: sqlite
+      - key: DB_DATABASE
+        value: /tmp/dtucinema.sqlite
+      - key: RENDER_DEMO_CATALOG
+        value: "true"
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+      - key: SESSION_DRIVER
+        value: database
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: CACHE_STORE
+        value: database
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: MAIL_MAILER
+        value: array
+      - key: SEPAY_CHECKOUT_ENABLED
+        value: "false"
+      - key: PORT
+        value: "10000"

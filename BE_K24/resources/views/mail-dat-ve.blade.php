@@ -118,7 +118,7 @@
                 </tr>
             </table>
 
-            @if (($data['don_hang']['is_thanh_toan'] ?? 0) == 0)
+            @if (($data['don_hang']['is_thanh_toan'] ?? 0) == 0 && !empty($data['thanh_toan']))
                 <div style="background:#fff7ed;border:1px solid #fed7aa;padding:14px;border-radius:10px;margin-bottom:18px;">
                     <strong>Thông tin chuyển khoản:</strong><br>
                     Ngân hàng: {{ $data['thanh_toan']['ngan_hang'] }}<br>

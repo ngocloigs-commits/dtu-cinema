@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Phim;
 use App\Services\CinemaCatalogService;
 use App\Services\SuatChieuCleanupService;
 use Illuminate\Foundation\Inspiring;
@@ -19,3 +20,16 @@ Artisan::command('cinema:sync-status', function () {
 })->purpose('Chuyển phim sắp chiếu sang đang chiếu và kết thúc đợt chiếu');
 
 Schedule::command('cinema:sync-status')->dailyAt('00:01')->timezone('Asia/Ho_Chi_Minh');
+
+Artisan::command('cinema:init-demo', function () {
+    if (Phim::query()->exists()) {
+        return 0;
+    }
+
+    $today = now();
+
+    return $this->call('cinema:refresh', [
+        '--from' => $today->toDateString(),
+        '--to' => $today->copy()->addDays(14)->toDateString(),
+    ]);
+})->purpose('Tạo danh mục và lịch chiếu mẫu khi cơ sở dữ liệu chưa có phim');

@@ -1,0 +1,15 @@
+.git
+**/.env
+**/.env.*
+**/.runtime
+**/auth.json
+**/node_modules
+BE_K24/bootstrap/cache/*.php
+BE_K24/database/*.sqlite*
+BE_K24/public/hot
+BE_K24/public/storage
+BE_K24/public/uploads
+BE_K24/storage/app/backups
+BE_K24/storage/logs/*
+BE_K24/vendor
+FE_K24/dist

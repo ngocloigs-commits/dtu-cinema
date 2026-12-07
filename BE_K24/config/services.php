@@ -40,6 +40,7 @@ return [
     ],
 
     'sepay' => [
+        'checkout_enabled' => (bool) env('SEPAY_CHECKOUT_ENABLED', true),
         'api_token' => env('SEPAY_API_TOKEN'),
         'api_base_url' => env('SEPAY_API_BASE_URL', 'https://userapi.sepay.vn'),
         'account_number' => $sepayAccount,

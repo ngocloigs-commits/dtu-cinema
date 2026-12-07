@@ -187,6 +187,15 @@ class ChatbotSupportService
 
     private function paymentGuide(): array
     {
+        if (!config('services.sepay.checkout_enabled')) {
+            return $this->handled(
+                'payment_guide',
+                'Thanh toán trực tuyến chưa được bật. Bạn có thể liên hệ rạp để được hỗ trợ.',
+                0.9,
+                [$this->action('Liên hệ rạp', 'fa-solid fa-phone', 'contact-support')]
+            );
+        }
+
         $bankName = config('services.sepay.bank_brand_name') ?: 'MBBank';
         $accountNumber = config('services.sepay.account_number') ?: '2626660666262';
 
