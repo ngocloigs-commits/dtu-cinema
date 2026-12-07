@@ -17,9 +17,19 @@ services:
       - key: RENDER_APP_KEY
         generateValue: true
       - key: DB_CONNECTION
-        value: sqlite
+        value: mysql
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
       - key: DB_DATABASE
-        value: /tmp/dtucinema.sqlite
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: MYSQL_ATTR_SSL_CA
+        value: /etc/ssl/certs/ca-certificates.crt
       - key: RENDER_DEMO_CATALOG
         value: "true"
       - key: LOG_CHANNEL
