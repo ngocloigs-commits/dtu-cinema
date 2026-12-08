@@ -11,6 +11,7 @@ class ChiTietDichVu extends Model
         'id_don_hang',
         'id_dich_vu',
         'so_luong',
+        'so_luong_giu_kho',
         'don_gia',
         'thanh_tien',
         'trang_thai_chuan_bi',
@@ -20,6 +21,7 @@ class ChiTietDichVu extends Model
 
     protected $casts = [
         'nhan_luc' => 'datetime',
+        'so_luong_giu_kho' => 'integer',
     ];
 
     const CHO_CHUAN_BI = 0;

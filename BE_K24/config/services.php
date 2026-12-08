@@ -1,9 +1,5 @@
 <?php
 
-$legacySepayAccount = '2626660666262';
-$sepayAccount = (string) env('SEPAY_ACCOUNT_NUMBER', $legacySepayAccount);
-$sepayBankBrand = env('SEPAY_BANK_BRAND_NAME');
-
 return [
 
     /*
@@ -40,15 +36,16 @@ return [
     ],
 
     'sepay' => [
-        'checkout_enabled' => (bool) env('SEPAY_CHECKOUT_ENABLED', true),
+        'mode' => env('SEPAY_MODE', 'off'),
+        'checkout_enabled' => (bool) env('SEPAY_CHECKOUT_ENABLED', false),
+        'demo_catalog' => (bool) env('RENDER_DEMO_CATALOG', false),
         'api_token' => env('SEPAY_API_TOKEN'),
-        'api_base_url' => env('SEPAY_API_BASE_URL', 'https://userapi.sepay.vn'),
-        'account_number' => $sepayAccount,
-        'account_holder' => env('SEPAY_ACCOUNT_HOLDER', $sepayAccount === $legacySepayAccount
-            && in_array(strtolower(trim((string) $sepayBankBrand)), ['', 'mbbank', 'mb bank', 'mb'], true)
-            ? 'Vo Ngoc Loi' : null),
+        'webhook_secret' => env('SEPAY_WEBHOOK_SECRET'),
+        'api_base_url' => env('SEPAY_API_BASE_URL'),
+        'account_number' => env('SEPAY_ACCOUNT_NUMBER'),
+        'account_holder' => env('SEPAY_ACCOUNT_HOLDER'),
         'bank_account_id' => env('SEPAY_BANK_ACCOUNT_ID'),
-        'bank_brand_name' => $sepayBankBrand,
+        'bank_brand_name' => env('SEPAY_BANK_BRAND_NAME'),
         'lookback_days' => env('SEPAY_TRANSACTION_LOOKBACK_DAYS', 7),
         'per_page' => env('SEPAY_TRANSACTION_PER_PAGE', 100),
     ],

@@ -19,6 +19,7 @@ use App\Http\Controllers\PhanQuyenController;
 use App\Http\Controllers\PhimController;
 use App\Http\Controllers\PhongChieuController;
 use App\Http\Controllers\SepayDoiSoatController;
+use App\Http\Controllers\SepayPaymentController;
 use App\Http\Controllers\SlideController;
 use App\Http\Controllers\SuatChieuController;
 use App\Http\Controllers\ThongKeController;
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\Route;
 Route::post('/admin/dang-nhap', [NhanVienController::class, 'dangNhap']);
 Route::get('/admin/check-token', [NhanVienController::class, 'checkToken']);
 Route::get('/auto', [SepayDoiSoatController::class, 'quetLai'])->middleware('admin');
+Route::post('/sepay/webhook', [SepayPaymentController::class, 'webhook'])->middleware('throttle:120,1,sepay-webhook');
 
 Route::group(['prefix' => '/admin', 'middleware' => ['admin', 'audit.admin']], function () {
     Route::get('quyen-cua-toi', [NhanVienController::class, 'quyenCuaToi']);
@@ -181,6 +183,8 @@ Route::group(['prefix' => '/client'], function () {
     Route::get('chi-tiet-phim/binh-luan/get-data/{phim_id}', [BinhLuanController::class, 'getDataClientBinhLuan']);
     Route::get('chi-tiet-phim/danh-gia/get-data/{id_phim}', [DanhGiaController::class, 'getDataClient']);
 });
+
+Route::get('/client/thanh-toan/cau-hinh', [SepayPaymentController::class, 'settings']);
 
 Route::group(['prefix' => '/client', 'middleware' => 'client'], function () {
     Route::get('profile/get-data', [KhachHangController::class, 'getProfile']);

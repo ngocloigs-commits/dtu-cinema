@@ -5,18 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\ChiTietDichVu;
 use App\Models\DonHang;
 use App\Models\KhachHang;
-use App\Models\LogGiaoDich;
 use App\Models\PhanQuyen;
 use App\Models\Ve;
 use App\Models\Voucher;
 use App\Services\OrderPaymentDetails;
 use App\Services\OrderPaymentService;
+use App\Services\SepayPaymentConfig;
+use App\Services\SepayReconciliation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
@@ -236,10 +235,11 @@ class DonHangController extends BaseController
      *                 @OA\Property(
      *                     property="thanh_toan",
      *                     type="object",
-     *                     @OA\Property(property="link_qr_code", type="string", example="https://img.vietqr.io/image/MBBank-1910061030119-compact.png?amount=39000&addInfo=DHdd2d8eac"),
-     *                     @OA\Property(property="ngan_hang", type="string", example="MB Bank"),
-     *                     @OA\Property(property="so_tai_khoan", type="string", example="1910061030119"),
-     *                     @OA\Property(property="chu_tai_khoan", type="string", example="RAP CHIEU PHIM K24"),
+     *                     @OA\Property(property="mode", type="string", example="sandbox"),
+     *                     @OA\Property(property="link_qr_code", type="string", nullable=true, description="Chỉ dùng cho đơn thanh toán thật."),
+     *                     @OA\Property(property="ngan_hang", type="string", nullable=true),
+     *                     @OA\Property(property="so_tai_khoan", type="string", nullable=true),
+     *                     @OA\Property(property="chu_tai_khoan", type="string", nullable=true),
      *                     @OA\Property(property="noi_dung", type="string", example="DHdd2d8eac")
      *                 )
      *             )
@@ -341,12 +341,14 @@ class DonHangController extends BaseController
         }
         $tongTienVe = $veDaDat->sum('gia_ve');
         $tongTienDichVu = $dichVuDaDat->sum('thanh_tien');
+        $paymentMode = SepayPaymentConfig::orderMode($donHang);
         return response()->json([
             'status' => true,
             'message' => 'Lấy chi tiết đơn hàng thành công',
             'data' => [
                 'don_hang' => [
                     'ma_don_hang' => $donHang->ma_don_hang,
+                    'payment_mode' => $paymentMode,
                     'ngay_dat' => $donHang->ngay_dat,
                     'tong_tien' => $donHang->tong_tien,
                     'giam_gia' => $donHang->giam_gia,
@@ -374,9 +376,9 @@ class DonHangController extends BaseController
                     'thoi_gian_bat_dau' => $thongTinPhim->thoi_gian_bat_dau,
                     'thoi_gian_ket_thuc' => $thongTinPhim->thoi_gian_ket_thuc,
                 ] : null,
-                've' => $veDaDat->map(function ($ve) {
+                've' => $veDaDat->map(function ($ve) use ($paymentMode) {
                     return [
-                        'ma_ve' => $ve->ma_ve,
+                        'ma_ve' => $paymentMode === SepayPaymentConfig::SANDBOX ? null : $ve->ma_ve,
                         'ten_ghe' => $ve->ten_ghe,
                         'gia_ve' => $ve->gia_ve,
                         'tinh_trang' => $ve->tinh_trang,
@@ -537,6 +539,7 @@ class DonHangController extends BaseController
             return [
                 'id' => $donHang->id,
                 'ma_don_hang' => $donHang->ma_don_hang,
+                'payment_mode' => SepayPaymentConfig::orderMode($donHang),
                 'ngay_dat' => $donHang->ngay_dat,
                 'tong_tien' => $donHang->tong_tien,
                 'giam_gia' => $donHang->giam_gia,
@@ -571,36 +574,6 @@ class DonHangController extends BaseController
             'data' => $result
         ]);
     }
-    public function convert($description)
-    {
-        // Tìm pattern DH theo sau bởi chuỗi hex (với hoặc không có dấu -)
-        if (preg_match('/DH-?([a-f0-9\\-]+)/i', $description, $matches)) {
-            $code = $matches[0]; // Lấy toàn bộ match bao gồm "DH"
-
-            // Loại bỏ các ký tự không phải hex và dấu -
-            $rawUuid = preg_replace('/[^a-f0-9]/i', '', $matches[1]);
-
-            // Nếu có đủ 32 ký tự (UUID đầy đủ)
-            if (strlen($rawUuid) >= 32) {
-                $rawUuid = substr($rawUuid, 0, 32);
-                $formattedUuid = substr($rawUuid, 0, 8) . '-' .
-                    substr($rawUuid, 8, 4) . '-' .
-                    substr($rawUuid, 12, 4) . '-' .
-                    substr($rawUuid, 16, 4) . '-' .
-                    substr($rawUuid, 20, 12);
-
-                return 'DH-' . $formattedUuid;
-            }
-
-            // Nếu ít hơn 32 ký tự, trả về format ngắn DHxxxxxxxx
-            if (strlen($rawUuid) >= 8) {
-                return 'DH' . substr($rawUuid, 0, 8);
-            }
-        }
-
-        return null;
-    }
-
     private function labelTrangThaiDichVu(int $status): string
     {
         return match ($status) {
@@ -630,209 +603,7 @@ class DonHangController extends BaseController
      */
     public function autoGiaoDich(): bool
     {
-        $token = trim((string) config('services.sepay.api_token'));
-        if ($token === '') {
-            Log::warning('Missing SEPAY_API_TOKEN, skip auto transaction check');
-            return false;
-        }
-
-        $baseUrl = rtrim(trim((string) config('services.sepay.api_base_url')), '/');
-        if (str_ends_with($baseUrl, '/v2')) {
-            $baseUrl = substr($baseUrl, 0, -3);
-        }
-
-        if (!in_array($baseUrl, ['https://userapi.sepay.vn', 'https://userapi-sandbox.sepay.vn'], true)
-            || !ctype_digit(trim((string) config('services.sepay.account_number')))) {
-            Log::warning('Invalid SePay base URL or destination account');
-            return false;
-        }
-
-        try {
-            return Cache::lock('sepay:poll-transactions', 180)->get(function () use ($baseUrl, $token) {
-                $query = $this->buildSepayTransactionQuery();
-
-                for ($page = 1; $page <= 10; $page++) {
-                    $response = Http::acceptJson()->withToken($token)
-                        ->connectTimeout(5)->timeout(12)->withoutRedirecting()
-                        ->get($baseUrl.'/v2/transactions', $query + ['page' => $page]);
-
-                    if (!$response->successful()) {
-                        Log::warning('SePay transaction list request failed', ['http_status' => $response->status()]);
-                        return false;
-                    }
-
-                    $data = $response->json();
-                    if (($data['status'] ?? null) !== 'success' || !is_array($data['data'] ?? null)
-                        || !array_is_list($data['data'])) {
-                        Log::warning('SePay returned an invalid transaction list');
-                        return false;
-                    }
-
-                    foreach ($data['data'] as $item) {
-                        if (is_array($item)) {
-                            $this->reconcileSepayTransaction($item);
-                        }
-                    }
-
-                    if (($data['meta']['pagination']['has_more'] ?? false) !== true) {
-                        $this->capNhatDonQuaHanThanhToan();
-                        return true;
-                    }
-                }
-
-                Log::warning('SePay scan reached the page limit before reading the full window');
-                return false;
-            });
-        } catch (\Throwable $exception) {
-            Log::error('SePay reconciliation failed', ['error_type' => get_class($exception)]);
-            return false;
-        }
-    }
-
-    private function reconcileSepayTransaction(array $item): void
-    {
-        $ref = $item['id'] ?? null;
-        if (!$this->isTargetSepayTransaction($item) || !is_string($ref) || trim($ref) === '' || strlen($ref) > 100) {
-            return;
-        }
-
-        DB::transaction(function () use ($item, $ref) {
-            if (LogGiaoDich::where('refNo', $ref)->exists()) {
-                return;
-            }
-
-            $code = $this->getSepayOrderCode($item);
-            $amount = (int) $item['amount_in'];
-            $transactionDate = is_string($item['transaction_date'] ?? null) ? $item['transaction_date'] : null;
-            $order = $code === null ? null : DonHang::where('ma_don_hang', $code)->lockForUpdate()->first();
-            $expected = $order ? (int) $order->tien_thuc_nhan : null;
-            $log = LogGiaoDich::create([
-                'refNo' => $ref,
-                'creditAmount' => $amount,
-                'description' => $this->getSepayTransactionDescription($item),
-                'transactionDate' => $transactionDate,
-                'code' => $code,
-                'id_don_hang' => $order?->id,
-                'expected_amount' => $expected,
-                'amount_difference' => $order ? $amount - $expected : null,
-                'match_status' => LogGiaoDich::STATUS_UNMATCHED,
-                'raw_payload' => $item,
-            ]);
-
-            if (!$order) {
-                $log->update(['match_note' => 'Không tìm thấy đơn hàng từ nội dung chuyển khoản.']);
-                return;
-            }
-
-            if ($amount !== $expected) {
-                $log->update([
-                    'match_status' => LogGiaoDich::STATUS_WRONG_AMOUNT,
-                    'match_note' => 'Số tiền chuyển khoản không khớp với giá trị đơn hàng.',
-                ]);
-                return;
-            }
-
-            if (!$this->giaoDichNamTrongHanThanhToan($order, $transactionDate)) {
-                $log->update([
-                    'match_status' => LogGiaoDich::STATUS_EXPIRED_ORDER,
-                    'match_note' => 'Giao dịch thiếu thời điểm hợp lệ hoặc phát sinh ngoài thời hạn giữ ghế.',
-                ]);
-                return;
-            }
-
-            if ($order->daHuy() && !OrderPaymentService::restoreCancelledOrderIfPossible($order)) {
-                $log->update([
-                    'match_status' => LogGiaoDich::STATUS_CANCELLED_ORDER,
-                    'match_note' => 'Đơn đã hủy và không thể khôi phục ghế đã giữ.',
-                ]);
-                return;
-            }
-
-            $newlyPaid = OrderPaymentService::markPaid($order);
-            $log->update([
-                'match_status' => LogGiaoDich::STATUS_MATCHED,
-                'match_note' => $newlyPaid
-                    ? 'Tự động khớp giao dịch và xác nhận thanh toán.'
-                    : 'Giao dịch khớp với đơn hàng đã thanh toán.',
-                'processed_at' => Carbon::now(self::APP_TIMEZONE),
-            ]);
-        });
-    }
-
-    private function buildSepayTransactionQuery(): array
-    {
-        $query = [
-            'transfer_type' => 'in',
-            'amount_in_min' => 1,
-            'transaction_date_sort' => 'desc',
-            'per_page' => min(100, max(1, (int) config('services.sepay.per_page', 100))),
-        ];
-
-        $lookbackDays = (int) config('services.sepay.lookback_days', 7);
-        if ($lookbackDays > 0) {
-            $query['transaction_date_from'] = Carbon::now('Asia/Ho_Chi_Minh')
-                ->subDays($lookbackDays)
-                ->startOfDay()
-                ->format('Y-m-d H:i:s');
-        }
-
-        $bankAccountId = config('services.sepay.bank_account_id');
-        if (!empty($bankAccountId)) {
-            $query['bank_account_id'] = $bankAccountId;
-        }
-
-        $bankBrandName = config('services.sepay.bank_brand_name');
-        if (!empty($bankBrandName)) {
-            $query['bank_brand_name'] = $bankBrandName;
-        }
-
-        return $query;
-    }
-
-    private function isTargetSepayTransaction(array $item): bool
-    {
-        $amount = $item['amount_in'] ?? null;
-        if (($item['transfer_type'] ?? null) !== 'in'
-            || (!is_int($amount) && !(is_string($amount) && ctype_digit($amount)))
-            || filter_var($amount, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
-            return false;
-        }
-
-        $targetAccount = trim((string) config('services.sepay.account_number'));
-        $transactionAccount = $item['account_number'] ?? null;
-        $bankAccountId = trim((string) config('services.sepay.bank_account_id'));
-
-        return is_string($transactionAccount) && $transactionAccount === $targetAccount
-            && ($bankAccountId === '' || ($item['bank_account_id'] ?? null) === $bankAccountId);
-    }
-
-    private function getSepayTransactionDescription(array $item): string
-    {
-        return trim(implode(' ', array_filter([
-            $item['code'] ?? null,
-            $item['transaction_content'] ?? null,
-            $item['reference_number'] ?? null,
-        ])));
-    }
-
-    private function getSepayOrderCode(array $item): ?string
-    {
-        foreach ([
-            $item['code'] ?? null,
-            $item['transaction_content'] ?? null,
-            $item['reference_number'] ?? null,
-        ] as $value) {
-            if (!$value) {
-                continue;
-            }
-
-            $code = $this->convert((string) $value);
-            if ($code) {
-                return $code;
-            }
-        }
-
-        return $this->convert($this->getSepayTransactionDescription($item));
+        return app(SepayReconciliation::class)->poll();
     }
 
     /**
@@ -965,6 +736,10 @@ class DonHangController extends BaseController
                 'status' => false,
                 'message' => 'Không tìm thấy đơn hàng!'
             ], 404);
+        }
+
+        if (SepayPaymentConfig::orderMode($donHang) === SepayPaymentConfig::SANDBOX) {
+            return response()->json(['status' => false, 'message' => 'Đơn thử nghiệm không phát hành vé.'], 403);
         }
 
         if ($donHang->daHuy()) {
@@ -1245,26 +1020,6 @@ class DonHangController extends BaseController
         return $donHang->soGiayConLaiThanhToan() <= 0;
     }
 
-    private function giaoDichNamTrongHanThanhToan(DonHang $donHang, ?string $transactionDate): bool
-    {
-        if ($donHang->daThanhToan()) {
-            return true;
-        }
-
-        if ($transactionDate === null || !preg_match('/\A\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/', $transactionDate)) {
-            return false;
-        }
-
-        try {
-            $paidAt = Carbon::parse($transactionDate, self::APP_TIMEZONE)->timezone(self::APP_TIMEZONE);
-            $holdStartedAt = $donHang->thoiDiemBatDauGiuVe();
-
-            return $paidAt->betweenIncluded($holdStartedAt, $holdStartedAt->copy()->addMinutes(DonHang::PAYMENT_HOLD_MINUTES));
-        } catch (\Exception) {
-            return false;
-        }
-    }
-
     private function thoiDiemBatDauGiuVe(DonHang $donHang): Carbon
     {
         return $donHang->thoiDiemBatDauGiuVe();
@@ -1296,6 +1051,7 @@ class DonHangController extends BaseController
                     : [];
 
                 if (!$donHang->daHuy()) {
+                    Ve::where('id_don_hang', $donHang->id)->orderBy('id')->lockForUpdate()->get(['id']);
                     if (DonHang::hasColumn('trang_thai')) {
                         $donHang->trang_thai = DonHang::TRANG_THAI_DA_HUY;
                     }
@@ -1315,6 +1071,8 @@ class DonHangController extends BaseController
                     if ($donHang->isDirty()) {
                         $donHang->save();
                     }
+
+                    OrderPaymentService::releaseInventory($donHang);
 
                     if (!empty($donHang->id_voucher) && Schema::hasColumn('vouchers', 'so_lan_da_dung')) {
                         Voucher::where('id', $donHang->id_voucher)

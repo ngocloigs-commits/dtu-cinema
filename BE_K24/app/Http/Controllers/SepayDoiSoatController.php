@@ -7,6 +7,8 @@ use App\Models\LogGiaoDich;
 use App\Models\NhanVien;
 use App\Models\PhanQuyen;
 use App\Services\OrderPaymentService;
+use App\Services\SepayPaymentConfig;
+use App\Services\SepayReconciliation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -74,6 +76,10 @@ class SepayDoiSoatController extends BaseController
             return $permissionResponse;
         }
 
+        if (!SepayPaymentConfig::enabled()) {
+            return response()->json(['status' => false, 'message' => 'SePay chưa được cấu hình.'], 503);
+        }
+
         $validated = $request->validate([
             'id' => ['required', 'integer'],
             'ma_don_hang' => ['required', 'string'],
@@ -89,6 +95,18 @@ class SepayDoiSoatController extends BaseController
                     'http' => 404,
                     'message' => 'Không tìm thấy giao dịch SePay.',
                 ];
+            }
+
+            $mode = $log->payment_mode ?? SepayPaymentConfig::LIVE;
+            if ($mode !== SepayPaymentConfig::mode() || $log->match_status === LogGiaoDich::STATUS_DUPLICATE_PAYMENT) {
+                return ['ok' => false, 'http' => 409, 'message' => 'Giao dịch cần được đối soát riêng.'];
+            }
+            if ($log->daKhop()) {
+                if ($log->code === trim($validated['ma_don_hang'])) {
+                    return ['ok' => true, 'message' => 'Giao dịch này đã được khớp.'];
+                }
+
+                return ['ok' => false, 'http' => 409, 'message' => 'Giao dịch đã được khớp với đơn hàng khác.'];
             }
 
             $donHang = DonHang::where('ma_don_hang', trim($validated['ma_don_hang']))
@@ -108,6 +126,10 @@ class SepayDoiSoatController extends BaseController
                     'http' => 404,
                     'message' => 'Không tìm thấy đơn hàng cần khớp.',
                 ];
+            }
+
+            if (SepayPaymentConfig::orderMode($donHang) !== $mode) {
+                return ['ok' => false, 'http' => 409, 'message' => 'Chế độ thanh toán của đơn không khớp với giao dịch.'];
             }
 
             $receivedAmount = (int) $log->creditAmount;
@@ -142,6 +164,15 @@ class SepayDoiSoatController extends BaseController
                 ];
             }
 
+            if ($donHang->daThanhToan()) {
+                $log->update($baseLogData + [
+                    'match_status' => LogGiaoDich::STATUS_DUPLICATE_PAYMENT,
+                    'match_note' => 'Đơn đã thanh toán. Giao dịch chuyển thêm cần đối soát.',
+                ]);
+
+                return ['ok' => false, 'http' => 409, 'message' => 'Đơn đã thanh toán. Giao dịch chuyển thêm cần đối soát.'];
+            }
+
             if (!$this->giaoDichNamTrongHanThanhToan($donHang, $log)) {
                 $log->update($baseLogData + [
                     'match_status' => LogGiaoDich::STATUS_EXPIRED_ORDER,
@@ -168,21 +199,7 @@ class SepayDoiSoatController extends BaseController
                 ];
             }
 
-            if (!$this->giaoDichNamTrongHanThanhToan($donHang, $log)) {
-                $log->update($baseLogData + [
-                    'match_status' => LogGiaoDich::STATUS_EXPIRED_ORDER,
-                    'match_note' => 'Giao dịch phát sinh sau hạn giữ ghế, không thể khớp thanh toán.',
-                ]);
-
-                return [
-                    'ok' => false,
-                    'http' => 409,
-                    'message' => 'Giao dịch phát sinh sau hạn giữ ghế, không thể khớp thanh toán.',
-                ];
-            }
-
             $donHang->refresh();
-            $wasUnpaid = !$donHang->daThanhToan();
             OrderPaymentService::markPaid($donHang);
 
             $note = trim((string) ($validated['ghi_chu'] ?? ''));
@@ -190,7 +207,7 @@ class SepayDoiSoatController extends BaseController
                 'match_status' => LogGiaoDich::STATUS_MANUAL_MATCHED,
                 'match_note' => $note !== ''
                     ? $note
-                    : ($wasUnpaid ? 'Admin khớp thủ công và xác nhận thanh toán.' : 'Admin khớp giao dịch với đơn đã thanh toán.'),
+                    : 'Admin khớp thủ công và xác nhận thanh toán.',
             ]);
 
             return [
@@ -217,25 +234,26 @@ class SepayDoiSoatController extends BaseController
             'ghi_chu' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $log = LogGiaoDich::find($validated['id']);
-        if (!$log) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Không tìm thấy giao dịch SePay.',
-            ], 404);
-        }
+        return DB::transaction(function () use ($validated) {
+            $log = LogGiaoDich::lockForUpdate()->find($validated['id']);
+            if (!$log) {
+                return response()->json(['status' => false, 'message' => 'Không tìm thấy giao dịch SePay.'], 404);
+            }
 
-        $log->update([
-            'match_status' => LogGiaoDich::STATUS_IGNORED,
-            'match_note' => trim((string) ($validated['ghi_chu'] ?? '')) ?: 'Admin đánh dấu bỏ qua.',
-            'processed_by' => Auth::id(),
-            'processed_at' => Carbon::now(self::APP_TIMEZONE),
-        ]);
+            if ($log->daKhop() || $log->match_status === LogGiaoDich::STATUS_DUPLICATE_PAYMENT
+                || ($log->payment_mode ?? SepayPaymentConfig::LIVE) !== SepayPaymentConfig::mode()) {
+                return response()->json(['status' => false, 'message' => 'Không thể bỏ qua giao dịch ở trạng thái này.'], 409);
+            }
 
-        return response()->json([
-            'status' => true,
-            'message' => 'Đã đánh dấu bỏ qua giao dịch.',
-        ]);
+            $log->update([
+                'match_status' => LogGiaoDich::STATUS_IGNORED,
+                'match_note' => trim((string) ($validated['ghi_chu'] ?? '')) ?: 'Admin đánh dấu bỏ qua.',
+                'processed_by' => Auth::id(),
+                'processed_at' => Carbon::now(self::APP_TIMEZONE),
+            ]);
+
+            return response()->json(['status' => true, 'message' => 'Đã đánh dấu bỏ qua giao dịch.']);
+        });
     }
 
     public function quetLai()
@@ -244,10 +262,10 @@ class SepayDoiSoatController extends BaseController
             return $permissionResponse;
         }
 
-        if (blank(config('services.sepay.api_token'))) {
+        if (!SepayPaymentConfig::enabled()) {
             return response()->json([
                 'status' => false,
-                'message' => 'Máy chủ chưa có token SePay để đối soát.',
+                'message' => 'Máy chủ chưa hoàn tất cấu hình SePay để đối soát.',
             ], 503);
         }
 
@@ -309,6 +327,7 @@ class SepayDoiSoatController extends BaseController
         return [
             'id' => $log->id,
             'refNo' => $log->refNo,
+            'payment_mode' => $log->payment_mode ?? SepayPaymentConfig::LIVE,
             'creditAmount' => (int) $log->creditAmount,
             'description' => $log->description,
             'transactionDate' => $log->transactionDate,
@@ -361,6 +380,7 @@ class SepayDoiSoatController extends BaseController
             ['value' => LogGiaoDich::STATUS_MANUAL_MATCHED, 'label' => 'Đã khớp thủ công'],
             ['value' => LogGiaoDich::STATUS_UNMATCHED, 'label' => 'Chưa nhận diện'],
             ['value' => LogGiaoDich::STATUS_WRONG_AMOUNT, 'label' => 'Sai số tiền'],
+            ['value' => LogGiaoDich::STATUS_DUPLICATE_PAYMENT, 'label' => 'Cần đối soát'],
             ['value' => LogGiaoDich::STATUS_CANCELLED_ORDER, 'label' => 'Đơn đã hủy'],
             ['value' => LogGiaoDich::STATUS_EXPIRED_ORDER, 'label' => 'Quá hạn giữ ghế'],
             ['value' => LogGiaoDich::STATUS_IGNORED, 'label' => 'Đã bỏ qua'],
@@ -374,7 +394,14 @@ class SepayDoiSoatController extends BaseController
 
     private function khopLaiGiaoDichTonDong(int $limit = 500): int
     {
+        $mode = SepayPaymentConfig::mode();
         $logIds = LogGiaoDich::where('match_status', LogGiaoDich::STATUS_UNMATCHED)
+            ->where(function ($query) use ($mode) {
+                $query->where('payment_mode', $mode);
+                if ($mode === SepayPaymentConfig::LIVE) {
+                    $query->orWhereNull('payment_mode');
+                }
+            })
             ->whereNotNull('code')
             ->where(function ($query) {
                 $query->whereNull('id_don_hang')
@@ -387,9 +414,9 @@ class SepayDoiSoatController extends BaseController
         $matchedCount = 0;
 
         foreach ($logIds as $logId) {
-            $matched = DB::transaction(function () use ($logId) {
+            $matched = DB::transaction(function () use ($logId, $mode) {
                 $log = LogGiaoDich::lockForUpdate()->find($logId);
-                if (!$log || $log->daKhop() || empty($log->code)) {
+                if (!$log || $log->match_status !== LogGiaoDich::STATUS_UNMATCHED || empty($log->code)) {
                     return false;
                 }
 
@@ -401,6 +428,10 @@ class SepayDoiSoatController extends BaseController
                     $log->update([
                         'match_note' => 'Chưa tìm thấy đơn hàng từ nội dung chuyển khoản.',
                     ]);
+                    return false;
+                }
+
+                if (SepayPaymentConfig::orderMode($donHang) !== $mode) {
                     return false;
                 }
 
@@ -424,6 +455,14 @@ class SepayDoiSoatController extends BaseController
                     return false;
                 }
 
+                if ($donHang->daThanhToan()) {
+                    $log->update($baseLogData + [
+                        'match_status' => LogGiaoDich::STATUS_DUPLICATE_PAYMENT,
+                        'match_note' => 'Đơn đã thanh toán. Giao dịch chuyển thêm cần đối soát.',
+                    ]);
+                    return false;
+                }
+
                 if (!$this->giaoDichNamTrongHanThanhToan($donHang, $log)) {
                     $log->update($baseLogData + [
                         'match_status' => LogGiaoDich::STATUS_EXPIRED_ORDER,
@@ -440,23 +479,12 @@ class SepayDoiSoatController extends BaseController
                     return false;
                 }
 
-                if (!$this->giaoDichNamTrongHanThanhToan($donHang, $log)) {
-                    $log->update($baseLogData + [
-                        'match_status' => LogGiaoDich::STATUS_EXPIRED_ORDER,
-                        'match_note' => 'Giao dịch phát sinh sau hạn giữ ghế, không tự động xác nhận thanh toán.',
-                    ]);
-                    return false;
-                }
-
                 $donHang->refresh();
-                $wasUnpaid = !$donHang->daThanhToan();
                 OrderPaymentService::markPaid($donHang);
 
                 $log->update($baseLogData + [
                     'match_status' => LogGiaoDich::STATUS_MATCHED,
-                    'match_note' => $wasUnpaid
-                        ? 'Tự động khớp lại giao dịch tồn đọng và xác nhận thanh toán.'
-                        : 'Giao dịch khớp với đơn hàng đã thanh toán.',
+                    'match_note' => 'Tự động khớp lại giao dịch tồn đọng và xác nhận thanh toán.',
                 ]);
 
                 return true;
@@ -472,22 +500,7 @@ class SepayDoiSoatController extends BaseController
 
     private function giaoDichNamTrongHanThanhToan(DonHang $donHang, LogGiaoDich $log): bool
     {
-        if ($donHang->daThanhToan()) {
-            return true;
-        }
-
-        if (!empty($log->transactionDate)) {
-            try {
-                $paidAt = Carbon::parse($log->transactionDate, self::APP_TIMEZONE)
-                    ->timezone(self::APP_TIMEZONE);
-
-                return $paidAt->lessThanOrEqualTo($donHang->hanThanhToan());
-            } catch (\Throwable) {
-                // Fallback to the current hold countdown below.
-            }
-        }
-
-        return $donHang->soGiayConLaiThanhToan() > 0;
+        return SepayReconciliation::withinHold($donHang, $log->transactionDate);
     }
 
     private function kiemTraQuyenDoiSoat()

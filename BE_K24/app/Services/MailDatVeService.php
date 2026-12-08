@@ -16,6 +16,10 @@ class MailDatVeService
 
     public static function dispatch(DonHang $donHang): void
     {
+        if (SepayPaymentConfig::orderMode($donHang) === SepayPaymentConfig::SANDBOX) {
+            return;
+        }
+
         try {
             $khachHang = KhachHang::find($donHang->id_khach_hang);
 

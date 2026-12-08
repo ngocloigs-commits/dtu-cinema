@@ -127,12 +127,25 @@
                         </div>
                     </div>
                     <div class="card-footer booking-checkout-footer">
+                        <p v-if="paymentConfig?.mode === 'sandbox' && paymentConfig.enabled" class="text-info mb-2" role="status">
+                            Đơn thử nghiệm SePay. Không chuyển tiền thật.
+                        </p>
+                        <div v-else-if="paymentConfigError" class="text-warning mb-2" role="status">
+                            Chưa kiểm tra được trạng thái thanh toán.
+                            <button type="button" class="btn btn-link p-0 ms-1" @click="loadPaymentConfig">Thử lại</button>
+                        </div>
+                        <p v-else-if="!paymentConfig" class="text-muted mb-2" role="status">
+                            Đang kiểm tra trạng thái thanh toán…
+                        </p>
+                        <p v-else-if="!paymentConfig.enabled" class="text-warning mb-2" role="status">
+                            Thanh toán trực tuyến hiện chưa khả dụng.
+                        </p>
                         <div class="row">
                             <div class="col-lg-6 d-none d-lg-block">
                             </div>
                             <div class="col-12 col-lg-6 booking-checkout-button-col">
-                                <button v-if="!loading" @click="thanhToan" class="btn btn-warning w-100" :disabled="!coGheDaChon">
-                                    Đặt Vé
+                                <button v-if="!loading" @click="thanhToan" class="btn btn-warning w-100" :disabled="!coGheDaChon || !paymentConfig?.enabled">
+                                    {{ paymentConfig?.mode === 'sandbox' && paymentConfig.enabled ? 'Đặt vé thử' : 'Đặt vé' }}
                                 </button>
 
                                 <button v-else class="btn btn-success w-100" type="button" disabled>
@@ -168,6 +181,8 @@ export default {
             ma_voucher: '',
             kq_voucher: {},
             loading: false,
+            paymentConfig: null,
+            paymentConfigError: false,
             seatPollingTimer: null,
             seatPollingIntervalMs: 5000,
             lastSeatSelectionWarningAt: 0,
@@ -183,6 +198,7 @@ export default {
         }
     },
     mounted() {
+        this.loadPaymentConfig();
         this.getVe();
         this.getDichVu();
         this.startSeatPolling();
@@ -241,6 +257,19 @@ export default {
         }
     },
     methods: {
+        async loadPaymentConfig() {
+            this.paymentConfigError = false;
+            try {
+                const { data } = await axios.get(apiUrl('client/thanh-toan/cau-hinh'), { timeout: 8000 });
+                if (data?.status && typeof data.data?.enabled === 'boolean') {
+                    this.paymentConfig = data.data;
+                } else {
+                    this.paymentConfigError = true;
+                }
+            } catch {
+                this.paymentConfigError = true;
+            }
+        },
         resetState() {
             this.list_ve = [];
             this.thong_tin_phim = {};
@@ -325,11 +354,14 @@ export default {
                         this.$toast.error(res.data.message);
                     }
                 })
-                .catch((res) => {
-                    const list = Object.values(res.response.data.errors);
-                    list.forEach((v, i) => {
-                        this.$toast.error(v[0]);
-                    });
+                .catch((error) => {
+                    const response = error.response?.data;
+                    const messages = Object.values(response?.errors ?? {}).flat();
+                    if (messages.length) {
+                        messages.forEach((message) => this.$toast.error(message));
+                    } else {
+                        this.$toast.error(response?.message || 'Không thể đặt vé. Vui lòng thử lại.');
+                    }
                 })
                 .finally(() => {
                     this.loading = false;

@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\ChiTietDichVu;
+use App\Models\DichVu;
 use App\Models\DonHang;
 use App\Models\SuatChieu;
 use App\Models\Ve;
+use App\Models\Voucher;
 use Illuminate\Support\Facades\DB;
 
 class OrderPaymentService
@@ -23,7 +26,7 @@ class OrderPaymentService
             'tinh_trang' => Ve::DA_THANH_TOAN,
         ]);
 
-        if ($wasUnpaid) {
+        if ($wasUnpaid && SepayPaymentConfig::orderMode($donHang) !== SepayPaymentConfig::SANDBOX) {
             MailDatVeService::dispatch($donHang);
             LoyaltyService::applyPaidOrder($donHang);
         }
@@ -53,7 +56,7 @@ class OrderPaymentService
         }
 
         return DB::transaction(function () use ($donHang, $ticketIds) {
-            $tickets = Ve::whereIn('id', $ticketIds)->lockForUpdate()->get();
+            $tickets = Ve::whereIn('id', $ticketIds)->orderBy('id')->lockForUpdate()->get();
 
             if ($tickets->count() !== $ticketIds->count()) {
                 return false;
@@ -75,6 +78,33 @@ class OrderPaymentService
 
             if ($activeShowtimeCount !== $tickets->pluck('id_suat_chieu')->unique()->count()) {
                 return false;
+            }
+
+            // Legacy cancelled orders still hold their stock because cancellation did not increment inventory.
+            $inventory = ChiTietDichVu::where('id_don_hang', $donHang->id)
+                ->where('so_luong_giu_kho', '>', 0)
+                ->groupBy('id_dich_vu')
+                ->selectRaw('id_dich_vu, SUM(so_luong_giu_kho) as quantity')
+                ->pluck('quantity', 'id_dich_vu');
+            $services = DichVu::whereIn('id', $inventory->keys())
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+            if ($inventory->contains(fn ($quantity, $id) => !$services->has($id)
+                || (int) $services[$id]->so_luong_ton < (int) $quantity)) {
+                return false;
+            }
+
+            $voucher = $donHang->id_voucher ? Voucher::lockForUpdate()->find($donHang->id_voucher) : null;
+            if ($voucher && (int) $voucher->so_lan_su_dung > 0
+                && (int) $voucher->so_lan_da_dung >= (int) $voucher->so_lan_su_dung) {
+                return false;
+            }
+
+            foreach ($inventory as $id => $quantity) {
+                $services[$id]->decrement('so_luong_ton', (int) $quantity);
+            }
+            if ($voucher) {
+                $voucher->increment('so_lan_da_dung');
             }
 
             Ve::whereIn('id', $ticketIds)->update([
@@ -100,5 +130,16 @@ class OrderPaymentService
 
             return true;
         });
+    }
+
+    public static function releaseInventory(DonHang $donHang): void
+    {
+        $items = ChiTietDichVu::where('id_don_hang', $donHang->id)
+            ->where('so_luong_giu_kho', '>', 0)
+            ->orderBy('id_dich_vu')
+            ->get(['id_dich_vu', 'so_luong_giu_kho']);
+        foreach ($items as $item) {
+            DichVu::whereKey($item->id_dich_vu)->increment('so_luong_ton', $item->so_luong_giu_kho);
+        }
     }
 }

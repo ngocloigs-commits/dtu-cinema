@@ -2,6 +2,7 @@
 
 use App\Models\Phim;
 use App\Services\CinemaCatalogService;
+use App\Services\SepayPaymentConfig;
 use App\Services\SuatChieuCleanupService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -13,6 +14,8 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('donhang:huy-qua-han-thanh-toan')->everyMinute();
+Schedule::command('auto:giaodich')->everyFiveMinutes()->withoutOverlapping(5)
+    ->when(fn () => SepayPaymentConfig::enabled());
 Schedule::call(fn () => SuatChieuCleanupService::cleanupCancelled())->hourly();
 
 Artisan::command('cinema:sync-status', function () {

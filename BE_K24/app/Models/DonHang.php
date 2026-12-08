@@ -16,6 +16,7 @@ class DonHang extends Model
     protected $fillable = [
         'id_khach_hang',
         'ma_don_hang',
+        'payment_mode',
         'ngay_dat',
         'tien_thuc_nhan',
         'tong_tien',

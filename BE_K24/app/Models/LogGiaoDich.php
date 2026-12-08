@@ -12,12 +12,15 @@ class LogGiaoDich extends Model
     public const STATUS_MANUAL_MATCHED = 'manual_matched';
     public const STATUS_UNMATCHED = 'unmatched';
     public const STATUS_WRONG_AMOUNT = 'wrong_amount';
+    public const STATUS_DUPLICATE_PAYMENT = 'duplicate_payment';
     public const STATUS_CANCELLED_ORDER = 'cancelled_order';
     public const STATUS_EXPIRED_ORDER = 'expired_order';
     public const STATUS_IGNORED = 'ignored';
 
     protected $fillable = [
         'refNo',
+        'payment_mode',
+        'sepay_transaction_id',
         'creditAmount',
         'description',
         'transactionDate',

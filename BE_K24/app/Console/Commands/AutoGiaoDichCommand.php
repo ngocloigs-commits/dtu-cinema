@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Http\Controllers\DonHangController;
+use App\Services\SepayPaymentConfig;
 use Illuminate\Console\Command;
 
 class AutoGiaoDichCommand extends Command
@@ -12,8 +13,8 @@ class AutoGiaoDichCommand extends Command
 
     public function handle(DonHangController $orders): int
     {
-        if (blank(config('services.sepay.api_token'))) {
-            $this->error('Thiếu SEPAY_API_TOKEN. Chưa thể đối soát SePay.');
+        if (!SepayPaymentConfig::enabled()) {
+            $this->error('Chưa hoàn tất cấu hình SePay để đối soát.');
             return self::FAILURE;
         }
 

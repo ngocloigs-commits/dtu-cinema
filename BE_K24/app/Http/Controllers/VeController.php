@@ -13,6 +13,7 @@ use App\Models\SuatChieu;
 use App\Models\Ve;
 use App\Models\Voucher;
 use App\Services\MailDatVeService;
+use App\Services\SepayPaymentConfig;
 use App\Services\SuatChieuCleanupService;
 use App\Services\VeGenerationService;
 use Carbon\Carbon;
@@ -604,14 +605,21 @@ class VeController extends BaseController
             ->unique()
             ->values()
             ->all();
-        $dichVuSoLuong = $data->where('type', 2)
-            ->map(function ($item) {
-                return [
-                    'id' => (int) ($item['id'] ?? 0),
-                    'so_luong' => max(1, (int) ($item['so_luong'] ?? 1)),
-                ];
-            })
-            ->filter(fn ($item) => $item['id'] > 0)
+        $dichVuDaChon = $data->where('type', 2)->map(fn ($item) => [
+            'id' => (int) ($item['id'] ?? 0),
+            'so_luong' => filter_var($item['so_luong'] ?? 1, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 0],
+            ]),
+        ]);
+        if ($dichVuDaChon->contains(fn ($item) => $item['so_luong'] === false)) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Số lượng dịch vụ phải là số nguyên không âm.',
+            ]);
+        }
+
+        $dichVuSoLuong = $dichVuDaChon
+            ->filter(fn ($item) => $item['id'] > 0 && $item['so_luong'] > 0)
             ->groupBy('id')
             ->map(fn ($items) => $items->sum('so_luong'));
         $listDichVu = $dichVuSoLuong->keys()->values()->all();
@@ -686,7 +694,11 @@ class VeController extends BaseController
                 $tienGiamGia = 0;
                 $now = Carbon::now('Asia/Ho_Chi_Minh');
 
-                $voucher = $this->timVoucherHopLe($request->ma_code, $user, $now);
+                $maVoucher = trim((string) $request->ma_code);
+                $voucher = $this->timVoucherHopLe($maVoucher, $user, $now, lockForUpdate: true);
+                if ($maVoucher !== '' && !$voucher) {
+                    throw new \RuntimeException('Voucher không còn khả dụng. Vui lòng chọn lại hoặc bỏ mã để tiếp tục.');
+                }
                 $voucherApDung = null;
 
                 if ($voucher && $tongTien >= $voucher->so_tien_toi_da) {
@@ -697,7 +709,12 @@ class VeController extends BaseController
                     $voucherApDung = $voucher;
                 }
 
+                if ($tongTien - $tienGiamGia <= 0) {
+                    throw new \RuntimeException('Đơn chuyển khoản cần có số tiền lớn hơn 0. Vui lòng chọn lại voucher.');
+                }
+
                 $donHang = DonHang::create([
+                    'payment_mode' => SepayPaymentConfig::mode(),
                     'id_khach_hang' => $user->id,
                     'ngay_dat' => $now,
                     'ma_don_hang' => 'DH' . substr(Str::uuid()->toString(), 0, 8),
@@ -727,15 +744,17 @@ class VeController extends BaseController
                 foreach ($dichVuSoLuong as $idDichVu => $soLuong) {
                     $dichVu = $dichVuTheoId->get($idDichVu);
                     $soLuong = (int) $soLuong;
+                    $soLuongGiuKho = ($dichVu->can_quan_ly_ton_kho ?? true) ? $soLuong : 0;
 
-                    if ((bool) ($dichVu->can_quan_ly_ton_kho ?? true)) {
-                        $dichVu->decrement('so_luong_ton', $soLuong);
+                    if ($soLuongGiuKho > 0) {
+                        $dichVu->decrement('so_luong_ton', $soLuongGiuKho);
                     }
 
                     ChiTietDichVu::create([
                         'id_don_hang' => $donHang->id,
                         'id_dich_vu' => $idDichVu,
                         'so_luong' => $soLuong,
+                        'so_luong_giu_kho' => $soLuongGiuKho,
                         'don_gia' => $dichVu->gia,
                         'thanh_tien' => $dichVu->gia * $soLuong,
                         'trang_thai_chuan_bi' => ChiTietDichVu::CHO_CHUAN_BI,
@@ -746,6 +765,7 @@ class VeController extends BaseController
                 return [
                     '_id_don_hang_gui_mail' => $donHang->id,
                     'ma_don_hang' => $donHang->ma_don_hang,
+                    'payment_mode' => $donHang->payment_mode,
                     'tong_tien' => $tongTien,
                     'giam_gia' => $tienGiamGia,
                     'tien_thuc_nhan' => $tongTien - $tienGiamGia,
@@ -1145,7 +1165,7 @@ class VeController extends BaseController
                 'message'   => 'Bạn chưa đăng nhập'
             ]);
         }
-        if (!config('services.sepay.checkout_enabled')) {
+        if (!SepayPaymentConfig::enabled()) {
             return response()->json([
                 'status' => false,
                 'message' => 'Thanh toán trực tuyến chưa được bật.',
@@ -1303,9 +1323,9 @@ class VeController extends BaseController
         }
     }
 
-    private function timVoucherHopLe(?string $maCode, KhachHang $user, Carbon $now): ?Voucher
+    private function timVoucherHopLe(?string $maCode, KhachHang $user, Carbon $now, bool $lockForUpdate = false): ?Voucher
     {
-        if (!$maCode) {
+        if ($maCode === null || $maCode === '') {
             return null;
         }
 
@@ -1328,7 +1348,7 @@ class VeController extends BaseController
             });
         }
 
-        return $query->first();
+        return ($lockForUpdate ? $query->lockForUpdate() : $query)->first();
     }
 
     /**
@@ -1428,10 +1448,14 @@ class VeController extends BaseController
                 'suat_chieus.thoi_gian_bat_dau as gio_chieu',
                 'suat_chieus.thoi_gian_ket_thuc',
                 'phong_chieus.ten_phong',
-                'don_hangs.is_thanh_toan'
+                'don_hangs.is_thanh_toan',
+                'don_hangs.payment_mode'
             )
             ->first();
         if ($ve) {
+            if ($ve->payment_mode === SepayPaymentConfig::SANDBOX) {
+                return response()->json(['status' => false, 'message' => 'Vé thử nghiệm không có giá trị sử dụng.'], 403);
+            }
             $ve->gio_chieu = substr($ve->gio_chieu, 0, 5) . ' - ' . substr($ve->thoi_gian_ket_thuc, 0, 5);
             unset($ve->thoi_gian_ket_thuc);
             $message = 'Đã tìm thấy vé';
@@ -1515,13 +1539,16 @@ class VeController extends BaseController
         }
         $ve = Ve::where('ves.ma_ve', $request->ma_ve)
             ->join('don_hangs', 'don_hangs.id', 'ves.id_don_hang')
-            ->select('ves.*', 'don_hangs.is_thanh_toan')
+            ->select('ves.*', 'don_hangs.is_thanh_toan', 'don_hangs.payment_mode')
             ->first();
         if (!$ve) {
             return response()->json([
                 'status'    =>  false,
                 'message'   =>  'Vé không tồn tại!'
             ]);
+        }
+        if ($ve->payment_mode === SepayPaymentConfig::SANDBOX) {
+            return response()->json(['status' => false, 'message' => 'Vé thử nghiệm không thể check-in.'], 403);
         }
         if ($ve->is_thanh_toan == 0) {
             return response()->json([

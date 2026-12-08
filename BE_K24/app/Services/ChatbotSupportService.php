@@ -187,7 +187,7 @@ class ChatbotSupportService
 
     private function paymentGuide(): array
     {
-        if (!config('services.sepay.checkout_enabled')) {
+        if (!SepayPaymentConfig::enabled()) {
             return $this->handled(
                 'payment_guide',
                 'Thanh toán trực tuyến chưa được bật. Bạn có thể liên hệ rạp để được hỗ trợ.',
@@ -196,12 +196,13 @@ class ChatbotSupportService
             );
         }
 
-        $bankName = config('services.sepay.bank_brand_name') ?: 'MBBank';
-        $accountNumber = config('services.sepay.account_number') ?: '2626660666262';
+        $instructions = SepayPaymentConfig::mode() === SepayPaymentConfig::SANDBOX
+            ? 'Trang đặt vé dùng SePay Test Mode. Bạn có thể tạo đơn thử và xem mã đơn trên trang thanh toán. Đừng chuyển tiền thật.'
+            : 'Sau khi tạo đơn, trang thanh toán hiển thị mã QR và nội dung chuyển khoản riêng. Hãy dùng đúng số tiền và nội dung trên trang đó. Nếu đơn chưa được xác nhận, hãy giữ lại ảnh giao dịch và liên hệ rạp.';
 
         return $this->handled(
             'payment_guide',
-            "Sau khi tạo đơn, hệ thống sẽ mở trang thanh toán với mã QR và nội dung chuyển khoản riêng cho đơn hàng. Bạn chuyển đúng số tiền, đúng nội dung để hệ thống tự đối soát.\n\nNgân hàng mặc định: {$bankName}\nSố tài khoản: {$accountNumber}\n\nNếu đơn chưa được xác nhận sau khi đã chuyển khoản, bạn nên giữ lại ảnh giao dịch và liên hệ rạp để được kiểm tra.",
+            $instructions,
             0.9,
             [
                 $this->action('Đơn hàng của tôi', 'fa-solid fa-receipt', 'my-orders'),

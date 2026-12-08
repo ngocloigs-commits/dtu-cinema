@@ -138,7 +138,7 @@
                                     <div class="col-6 text-end">
                                         <small class="text-muted">Trạng thái:</small><br>
                                         <span v-if="list_don_hang.don_hang?.is_thanh_toan" class="badge bg-success">
-                                            Đã thanh toán
+                                            {{ isSandboxPayment ? 'Đã thanh toán thử' : 'Đã thanh toán' }}
                                         </span>
                                         <span v-else class="badge bg-warning">
                                             Chờ thanh toán
@@ -155,8 +155,8 @@
                     <div class="card shadow-sm">
                         <div class="card-header bg-warning text-dark">
                             <h5 class="mb-0 text-white">
-                                <i class="fas fa-qrcode me-2"></i>
-                                Thanh Toán QR Code
+                                <i v-if="showPaymentQr" class="fas fa-qrcode me-2"></i>
+                                {{ isSandboxPayment ? 'Thanh toán thử nghiệm' : 'Thanh toán' }}
                             </h5>
                         </div>
                         
@@ -165,8 +165,15 @@
                                 <i class="fas fa-hourglass-half me-2"></i>
                                 Thời gian giữ ghế còn <strong>{{ countdownLabel }}</strong>
                             </div>
-                            <!-- QR Code Display -->
-                            <div class="mb-4">
+                            <div v-if="isSandboxPayment" class="alert alert-info">
+                                <p class="mb-2">Đơn này dùng SePay Test Mode. Không chuyển tiền thật.</p>
+                                <p v-if="showCountdown && list_don_hang.thanh_toan?.mode === 'sandbox'" class="mb-0">
+                                    Dùng mã <code>{{ list_don_hang.thanh_toan.noi_dung }}</code>
+                                    và số tiền hiển thị để tạo giao dịch mô phỏng trong SePay Test Mode.
+                                </p>
+                                <p v-else-if="showCountdown" class="mb-0">Thanh toán thử nghiệm hiện chưa khả dụng cho đơn này.</p>
+                            </div>
+                            <div v-else-if="showPaymentQr" class="mb-4">
                                 <div class="card bg-light">
                                     <div class="card-body text-center">
                                         <h5 class="card-title">
@@ -183,15 +190,15 @@
                                                 <tbody>
                                                     <tr>
                                                         <td><strong>Ngân hàng:</strong></td>
-                                                        <td>{{ list_don_hang.thanh_toan?.ngan_hang || 'MB Bank' }}</td>
+                                                        <td>{{ list_don_hang.thanh_toan?.ngan_hang }}</td>
                                                     </tr>
                                                     <tr>
                                                         <td><strong>Số tài khoản:</strong></td>
-                                                        <td>{{ list_don_hang.thanh_toan?.so_tai_khoan || '0905219948' }}</td>
+                                                        <td>{{ list_don_hang.thanh_toan?.so_tai_khoan }}</td>
                                                     </tr>
                                                     <tr>
                                                         <td><strong>Chủ TK:</strong></td>
-                                                        <td>{{ list_don_hang.thanh_toan?.chu_tai_khoan || 'RAP CHIEU PHIM DTUCinema' }}</td>
+                                                        <td>{{ list_don_hang.thanh_toan?.chu_tai_khoan }}</td>
                                                     </tr>
                                                     <tr>
                                                         <td><strong>Số tiền:</strong></td>
@@ -216,16 +223,20 @@
                                     </div>
                                 </div>
                             </div>
+                            <p v-else-if="!list_don_hang.don_hang?.is_thanh_toan" class="alert alert-warning">
+                                Thanh toán trực tuyến hiện chưa khả dụng cho đơn này.
+                            </p>
 
                             <!-- Action Buttons -->
                             <div class="d-grid gap-2">
                                 <button
+                                    v-if="(isSandboxPayment || showPaymentQr) && !list_don_hang.don_hang?.is_thanh_toan"
                                     @click="checkPaymentNow"
                                     class="btn btn-success btn-lg"
-                                    :disabled="checkingPayment || list_don_hang.don_hang?.is_thanh_toan"
+                                    :disabled="checkingPayment"
                                 >
                                     <i class="fas fa-check-circle me-2"></i>
-                                    Xác Nhận Đã Thanh Toánn
+                                    Kiểm tra trạng thái thanh toán
                                 </button>
                                 <button @click="goBack" class="btn btn-secondary">
                                     <i class="fas fa-arrow-left me-2"></i>Quay lại
@@ -283,6 +294,13 @@ export default {
         }
     },
     computed: {
+        isSandboxPayment() {
+            const order = this.list_don_hang.don_hang;
+            return (order?.payment_mode ?? this.list_don_hang.thanh_toan?.mode) === 'sandbox';
+        },
+        showPaymentQr() {
+            return this.showCountdown && !this.isSandboxPayment && Boolean(this.list_don_hang.thanh_toan?.link_qr_code);
+        },
         showCountdown() {
             const order = this.list_don_hang.don_hang;
             return Boolean(order && !order.is_thanh_toan && !order.is_da_huy && this.remainingSeconds > 0);
