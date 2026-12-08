@@ -40,13 +40,51 @@ services:
         value: database
       - key: SESSION_SECURE_COOKIE
         value: "true"
+      - key: VITE_GOOGLE_CLIENT_ID
+        value: 825551587806-shcu2u0ptpkb5tssfc693o6vkges275t.apps.googleusercontent.com
+      - key: GOOGLE_CLIENT_ID
+        value: 825551587806-shcu2u0ptpkb5tssfc693o6vkges275t.apps.googleusercontent.com
+      - key: GOOGLE_ALLOWED_ORIGINS
+        value: https://dtucinema.id.vn
+      - key: GOOGLE_COOKIE_SECURE
+        value: "true"
+      - key: GOOGLE_COOKIE_SAME_SITE
+        value: lax
       - key: CACHE_STORE
         value: database
       - key: QUEUE_CONNECTION
         value: sync
       - key: MAIL_MAILER
         value: array
+      - key: CHATBOT_API_ENABLED
+        value: "true"
+      - key: CHATBOT_API_INTENT_ENABLED
+        value: "true"
+      - key: CHATBOT_API_MODE
+        value: live
+      - key: CHATBOT_API_PROVIDER
+        value: groq
+      - key: CHATBOT_API_ENDPOINT
+        value: https://api.groq.com
+      - key: CHATBOT_API_APPROVED_ORIGIN
+        value: https://api.groq.com
+      - key: CHATBOT_API_MODEL
+        value: openai/gpt-oss-20b
+      - key: CHATBOT_API_LOG_EVENTS
+        value: "true"
+      - key: CHATBOT_API_KEY
+        sync: false
+      - key: SEPAY_MODE
+        value: sandbox
       - key: SEPAY_CHECKOUT_ENABLED
-        value: "false"
+        value: "true"
+      - key: SEPAY_API_TOKEN
+        sync: false
+      - key: SEPAY_WEBHOOK_SECRET
+        sync: false
+      - key: SEPAY_ACCOUNT_NUMBER
+        sync: false
+      - key: SEPAY_BANK_ACCOUNT_ID
+        sync: false
       - key: PORT
         value: "10000"
