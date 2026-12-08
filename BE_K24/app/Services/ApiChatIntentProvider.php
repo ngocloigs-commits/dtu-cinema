@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Contracts\ChatIntentProvider;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
 /** Mock-only interpretation. The terminal handler makes real network transport impossible. */
@@ -33,8 +35,7 @@ PROMPT;
         $now = CarbonImmutable::now(CinemaChatParser::TIMEZONE);
         $validator = new ChatIntentPlan;
         $publicContext = $this->publicContext($context, $validator, $now);
-        if (!$inspection['allowed'] || $endpoint === null || $publicContext === null || !is_string($model)
-            || !preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}\z/D', $model)) return null;
+        if (!$inspection['allowed'] || $endpoint === null || $publicContext === null || !$this->validModel($model, $settings)) return null;
 
         $payload = [
             'model' => $model,
@@ -53,27 +54,48 @@ PROMPT;
         ];
 
         try {
-            $response = $this->request($settings)->post($endpoint, $payload);
-            if (!$response->successful() || strlen($response->body()) > 16384) return null;
-            $body = json_decode($response->body(), true, 16, JSON_THROW_ON_ERROR);
-            if (!is_array($body) || !is_array($body['choices'] ?? null) || count($body['choices']) !== 1) return null;
-            $reply = $body['choices'][0]['message'] ?? null;
-            if (!is_array($reply) || isset($reply['tool_calls']) || isset($reply['function_call']) || isset($reply['refusal'])) return null;
-            $content = $reply['content'] ?? null;
-            if (!is_string($content) || strlen($content) > 4096) return null;
-            $plan = json_decode($content, true, 8, JSON_THROW_ON_ERROR);
-
-            // PHP JSON decoding overwrites duplicate properties, so verify their names too.
-            preg_match_all('/"((?:\\\\.|[^"\\\\])*)"\s*:/', $content, $matches);
-            $names = array_map(static fn (string $key) => json_decode('"'.$key.'"', true, 2, JSON_THROW_ON_ERROR), $matches[1]);
-            $expected = ChatIntentPlan::KEYS;
-            sort($names);
-            sort($expected);
-            if ($names !== $expected) return null;
-            return $validator->validate($plan, $now);
+            if (!$this->reserveRequest($settings)) {
+                return null;
+            }
+            $response = $this->request($settings)->post($endpoint, $this->preparePayload($payload, $settings));
+            if (!$response->successful()) {
+                $this->observe($settings, 'http_error', $response->status());
+                return null;
+            }
+            $plan = $this->decodePlan($response, $validator, $now);
+            $this->observe($settings, $plan === null ? 'invalid_response' : 'accepted', $response->status());
+            return $plan;
+        } catch (ConnectionException) {
+            $this->observe($settings, 'connection_failed');
+            return null;
+        } catch (\JsonException) {
+            $this->observe($settings, 'invalid_response');
+            return null;
         } catch (\Throwable) {
+            $this->observe($settings, 'unavailable');
             return null;
         }
+    }
+
+    private function decodePlan(Response $response, ChatIntentPlan $validator, CarbonImmutable $now): ?array
+    {
+        if (strlen($response->body()) > 16384) return null;
+        $body = json_decode($response->body(), true, 16, JSON_THROW_ON_ERROR);
+        if (!is_array($body) || !is_array($body['choices'] ?? null) || count($body['choices']) !== 1) return null;
+        $reply = $body['choices'][0]['message'] ?? null;
+        if (!is_array($reply) || isset($reply['tool_calls']) || isset($reply['function_call']) || isset($reply['refusal'])) return null;
+        $content = $reply['content'] ?? null;
+        if (!is_string($content) || strlen($content) > 4096) return null;
+        $plan = json_decode($content, true, 8, JSON_THROW_ON_ERROR);
+
+        // PHP JSON decoding overwrites duplicate properties, so verify their names too.
+        preg_match_all('/"((?:\\\\.|[^"\\\\])*)"\s*:/', $content, $matches);
+        $names = array_map(static fn (string $key) => json_decode('"'.$key.'"', true, 2, JSON_THROW_ON_ERROR), $matches[1]);
+        $expected = ChatIntentPlan::KEYS;
+        sort($names);
+        sort($expected);
+        if ($names !== $expected) return null;
+        return $validator->validate($plan, $now);
     }
 
     private function publicContext(array $context, ChatIntentPlan $validator, CarbonImmutable $now): ?array
@@ -94,6 +116,26 @@ PROMPT;
         return app()->runningUnitTests() && ($settings['enabled'] ?? false) === true
             && ($settings['intent_enabled'] ?? false) === true && ($settings['mode'] ?? '') === 'mock'
             && ($settings['provider'] ?? '') === 'openai-compatible-mock' && Http::preventingStrayRequests();
+    }
+
+    protected function validModel(mixed $model, array $settings): bool
+    {
+        return is_string($model) && preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}\z/D', $model) === 1;
+    }
+
+    protected function reserveRequest(array $settings): bool
+    {
+        return true;
+    }
+
+    protected function preparePayload(array $payload, array $settings): array
+    {
+        return $payload;
+    }
+
+    protected function observe(array $settings, string $outcome, ?int $status = null): void
+    {
+        // The test-only adapter does not emit live transport events.
     }
 
     protected function request(array $settings): \Illuminate\Http\Client\PendingRequest

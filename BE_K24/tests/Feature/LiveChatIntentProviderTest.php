@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Mail;
@@ -20,6 +21,8 @@ class LiveChatIntentProviderTest extends TestCase
     use RefreshDatabase;
     private const ORIGIN = 'https://provider.test';
     private const URL = self::ORIGIN.'/v1/chat/completions';
+    private const GROQ_ORIGIN = 'https://api.groq.com';
+    private const GROQ_URL = self::GROQ_ORIGIN.'/openai/v1/chat/completions';
     private const FAKE_KEY = 'FAKE_TEST_KEY_NOT_A_REAL_CREDENTIAL';
 
     protected function setUp(): void
@@ -118,6 +121,93 @@ class LiveChatIntentProviderTest extends TestCase
         Http::fake(['https://secure-provider.test/v1/chat/completions' => Http::response($this->envelope($this->validPlan()))]);
         $this->assertSame($this->validPlan(), $this->provider()->plan('Thông tin phim Hành Trình Sao', []));
         Http::assertSentCount(1);
+    }
+
+    public function test_groq_uses_its_fixed_endpoint_and_strict_schema(): void
+    {
+        $this->configureGroq();
+        Http::fake([self::GROQ_URL => Http::response($this->envelope($this->validPlan()))]);
+        Http::preventStrayRequests();
+
+        $this->assertSame($this->validPlan(), $this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        Http::assertSent(fn (Request $request) => $request->url() === self::GROQ_URL
+            && $request->hasHeader('Authorization', 'Bearer '.self::FAKE_KEY)
+            && $request['model'] === 'openai/gpt-oss-20b'
+            && $request['reasoning_effort'] === 'low'
+            && $request['include_reasoning'] === false
+            && $request['response_format']['json_schema']['strict'] === true);
+    }
+
+    public function test_groq_response_still_enforces_local_slot_constraints(): void
+    {
+        $this->configureGroq();
+        Http::fake([self::GROQ_URL => Http::response($this->envelope($this->validPlan(['ticket_count' => 11])))]);
+        Http::preventStrayRequests();
+
+        $this->assertNull($this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        Http::assertSentCount(1);
+    }
+
+    #[DataProvider('invalidGroqSettings')]
+    public function test_groq_rejects_unapproved_destination_or_model(array $overrides): void
+    {
+        $this->configureGroq($overrides);
+        Http::fake();
+        Http::preventStrayRequests();
+
+        $this->assertNull($this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        Http::assertNothingSent();
+    }
+
+    public static function invalidGroqSettings(): array
+    {
+        return [
+            'different host even when approved' => [['endpoint' => self::ORIGIN, 'approved_origin' => self::ORIGIN]],
+            'unapproved origin' => [['approved_origin' => self::ORIGIN]],
+            'custom port' => [['endpoint' => self::GROQ_ORIGIN.':9443', 'approved_origin' => self::GROQ_ORIGIN.':9443']],
+            'arbitrary URL path' => [['endpoint' => self::GROQ_URL]],
+            'other model' => [['model' => 'openai/unknown-model']],
+        ];
+    }
+
+    public function test_upstream_quota_is_shared_and_keeps_local_catalog_fallback(): void
+    {
+        config(['chatbot_api.rate_limit_per_minute' => 1]);
+        $movie = DB::table('phims')->insertGetId(['ten_phim' => 'Hành Trình Sao', 'tinh_trang' => 2, 'thoi_luong' => 108]);
+        Http::fake([self::URL => Http::response(['error' => 'fixture failure'], 503)]);
+        Http::preventStrayRequests();
+
+        $this->assertNull($this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        $this->postJson('/api/client/chatbot/message', ['message' => 'Thông tin chi tiết phim Hành Trình Sao'])
+            ->assertOk()->assertJsonPath('data.movies.0.id', $movie);
+        Http::assertSentCount(1);
+    }
+
+    public function test_daily_quota_persists_past_the_minute_window(): void
+    {
+        config(['chatbot_api.rate_limit_per_minute' => 1, 'chatbot_api.rate_limit_per_day' => 1]);
+        Http::fake([self::URL => Http::response($this->envelope($this->validPlan()))]);
+        Http::preventStrayRequests();
+
+        $this->assertNotNull($this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        $later = CarbonImmutable::now()->addMinutes(2);
+        Carbon::setTestNow($later);
+        CarbonImmutable::setTestNow($later);
+        $this->assertNull($this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        Http::assertSentCount(1);
+    }
+
+    public function test_provider_telemetry_reports_only_outcome_provider_and_status(): void
+    {
+        config(['chatbot_api.log_events' => true]);
+        Log::spy();
+        Http::fake([self::URL => Http::response(['error' => self::FAKE_KEY], 401)]);
+        Http::preventStrayRequests();
+
+        $this->assertNull($this->provider()->plan('Thông tin phim Hành Trình Sao', []));
+        Log::shouldHaveReceived('info')->once()->with('Chatbot upstream', [
+            'provider' => 'openai-compatible', 'outcome' => 'http_error', 'status' => 401,
+        ]);
     }
 
     public function test_request_has_fixed_path_closed_schema_no_redirect_and_public_context_only(): void
@@ -234,6 +324,14 @@ class LiveChatIntentProviderTest extends TestCase
     private function provider(): LiveChatIntentProvider
     {
         return app(LiveChatIntentProvider::class);
+    }
+
+    private function configureGroq(array $overrides = []): void
+    {
+        config(['chatbot_api' => array_replace(config('chatbot_api'), [
+            'provider' => 'groq', 'endpoint' => self::GROQ_ORIGIN, 'approved_origin' => self::GROQ_ORIGIN,
+            'model' => 'openai/gpt-oss-20b',
+        ], $overrides)]);
     }
 
     private function validPlan(array $changes = []): array

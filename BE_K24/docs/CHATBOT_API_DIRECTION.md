@@ -35,7 +35,7 @@ Backend đọc `choices[0].message.content`, giải mã và kiểm tra đủ tr�
 | --- | --- |
 | `enabled`, `intent_enabled` | Cùng bằng `true` để bật phân tích qua API |
 | `mode` | `live` để gọi dịch vụ thực, `disabled` để dùng xử lý nội bộ |
-| `provider` | `openai-compatible` cho chế độ live |
+| `provider` | `openai-compatible` cho gateway hiện có hoặc `groq` cho Groq |
 | `endpoint`, `approved_origin` | Cùng origin HTTPS của dịch vụ, không kèm đường dẫn `/v1` |
 | `model` | Tên model do dịch vụ cung cấp |
 | `api_key` | Khóa bí mật chỉ dùng ở backend |
@@ -43,7 +43,30 @@ Backend đọc `choices[0].message.content`, giải mã và kiểm tra đủ tr�
 | `connect_timeout_seconds` | Giới hạn kết nối, 1–5 giây |
 | `intent_max_completion_tokens` | Giới hạn token cho phân tích ý định |
 
-`LiveChatIntentProvider` tự nối `/v1/chat/completions`. Nó yêu cầu HTTPS, xác minh chứng chỉ TLS, kiểm tra origin đã cấu hình và không theo chuyển hướng. URL có thông tin đăng nhập, query, fragment hoặc đường dẫn tùy ý không được chấp nhận. Nếu dùng tunnel tạm thời, dịch vụ phụ thuộc tunnel còn hoạt động và cấu hình phải cập nhật khi origin thay đổi.
+Với `openai-compatible`, `LiveChatIntentProvider` tự nối `/v1/chat/completions`. Nó yêu cầu HTTPS, xác minh chứng chỉ TLS, kiểm tra origin đã cấu hình và không theo chuyển hướng. URL có thông tin đăng nhập, query, fragment hoặc đường dẫn tùy ý không được chấp nhận. Nếu dùng tunnel tạm thời, dịch vụ phụ thuộc tunnel còn hoạt động và cấu hình phải cập nhật khi origin thay đổi.
+
+### Bật Groq trên Render
+
+Đặt các biến sau tại **Environment** của Web Service, rồi deploy lại để nạp cấu hình. Dùng API key của tài khoản Groq Free với model được hỗ trợ. [Structured Outputs](https://console.groq.com/docs/structured-outputs) · [Hạn mức Free](https://console.groq.com/docs/rate-limits)
+
+```dotenv
+CHATBOT_API_ENABLED=true
+CHATBOT_API_INTENT_ENABLED=true
+CHATBOT_API_MODE=live
+CHATBOT_API_PROVIDER=groq
+CHATBOT_API_ENDPOINT=https://api.groq.com
+CHATBOT_API_APPROVED_ORIGIN=https://api.groq.com
+CHATBOT_API_MODEL=openai/gpt-oss-20b
+CHATBOT_API_KEY=<khóa Groq, nhập trực tiếp trên Render>
+```
+
+Chế độ `groq` chỉ chấp nhận origin và model trên. Backend dùng đường dẫn cố định `/openai/v1/chat/completions`, yêu cầu JSON Schema nghiêm ngặt và kiểm tra lại mọi trường bằng bộ kiểm tra của dự án. Với `openai-compatible`, dùng cùng các biến, nhưng chọn tên model do gateway cung cấp và đặt cả hai origin bằng origin HTTPS của gateway.
+
+Render đọc các biến cấu hình từ môi trường lúc khởi động. Khi chạy local, trường nào có trong `.runtime/chatbot-api-private.json` vẫn ghi đè biến môi trường tương ứng. File riêng này được bỏ qua trong bộ test và không nằm trong Docker image.
+
+Hạn mức chung mặc định là 5 lần gọi bên ngoài mỗi phút và 100 lần mỗi 24 giờ, kể cả lỗi từ upstream. Có thể chỉnh qua `CHATBOT_API_RATE_LIMIT_PER_MINUTE` và `CHATBOT_API_RATE_LIMIT_PER_DAY`. Render dùng cache database để lưu bộ đếm. Khi hết lượt hoặc dịch vụ model không phản hồi, chatbot dùng trình phân tích nội bộ.
+
+Bật `CHATBOT_API_LOG_EVENTS=true` để xem log `Chatbot upstream`. `accepted` cho biết Laravel đã nhận và kiểm tra được một kế hoạch hợp lệ từ upstream. Log chỉ có tên nhà cung cấp, loại kết quả và HTTP status nếu có.
 
 Sau khi thay đổi cấu hình có cache, chạy `php artisan config:clear` hoặc tạo lại cache trong quy trình triển khai. Không đặt khóa API trong biến `VITE_...`, source frontend, log hay tài liệu.
 
