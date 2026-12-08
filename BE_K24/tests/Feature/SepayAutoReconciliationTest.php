@@ -24,6 +24,7 @@ class SepayAutoReconciliationTest extends TestCase
     use RefreshDatabase;
 
     private const ENDPOINT = 'https://userapi-sandbox.sepay.vn/v2/transactions';
+    private const BANK_ENDPOINT = 'https://userapi-sandbox.sepay.vn/v2/bank-accounts';
     private const TOKEN = 'fixture-only-token';
     private const ACCOUNT = '0000000000';
     private const BANK_ID = 'f9e8d7c6-b5a4-4210-9edc-ba0987654321';
@@ -75,6 +76,74 @@ class SepayAutoReconciliationTest extends TestCase
         config(['services.sepay.demo_catalog' => true]);
         config(['services.sepay.api_base_url' => 'https://userapi.sepay.vn']);
         $this->getJson('/api/client/thanh-toan/cau-hinh')->assertJsonPath('data.enabled', false);
+    }
+
+    public function test_sandbox_resolves_and_caches_exact_bank_account_uuid_for_polling(): void
+    {
+        config(['services.sepay.bank_account_id' => '']);
+        [$order] = $this->pendingOrder();
+        Http::fake([
+            self::BANK_ENDPOINT.'*' => function (Request $request) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+                $this->assertSame(self::ACCOUNT, $query['q']);
+                $this->assertTrue($request->hasHeader('Authorization', 'Bearer '.self::TOKEN));
+
+                return Http::response(match ((int) $query['page']) {
+                    1 => [
+                        'status' => 'success',
+                        'data' => [['id' => 'bc8c09f6-838e-4ed5-b614-a429d0ca9bde', 'account_number' => self::ACCOUNT.'1']],
+                        'meta' => ['pagination' => ['has_more' => true]],
+                    ],
+                    2 => [
+                        'status' => 'success',
+                        'data' => [['id' => self::BANK_ID, 'account_number' => self::ACCOUNT]],
+                        'meta' => ['pagination' => ['has_more' => false]],
+                    ],
+                });
+            },
+            self::ENDPOINT.'*' => function (Request $request) use ($order) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+                $this->assertSame(self::BANK_ID, $query['bank_account_id']);
+
+                return Http::response([
+                    'status' => 'success',
+                    'data' => [$this->transfer($order)],
+                    'meta' => ['pagination' => ['has_more' => false]],
+                ]);
+            },
+        ]);
+
+        $this->getJson('/api/client/thanh-toan/cau-hinh')->assertJsonPath('data.enabled', true);
+        $this->getJson('/api/client/thanh-toan/cau-hinh')->assertJsonPath('data.enabled', true);
+        $this->artisan('auto:giaodich')->assertSuccessful();
+        $this->assertTrue($order->fresh()->daThanhToan());
+        Http::assertSentCount(3);
+    }
+
+    public function test_ambiguous_account_lookup_fails_closed_and_is_retried_if_credentials_change(): void
+    {
+        config(['services.sepay.bank_account_id' => '']);
+        Http::fake([self::BANK_ENDPOINT.'*' => Http::sequence()
+            ->push([
+                'status' => 'success',
+                'data' => [
+                    ['id' => self::BANK_ID, 'account_number' => self::ACCOUNT],
+                    ['id' => 'bc8c09f6-838e-4ed5-b614-a429d0ca9bde', 'account_number' => self::ACCOUNT],
+                ],
+                'meta' => ['pagination' => ['has_more' => false]],
+            ])
+            ->push([
+                'status' => 'success',
+                'data' => [['id' => self::BANK_ID, 'account_number' => self::ACCOUNT]],
+                'meta' => ['pagination' => ['has_more' => false]],
+            ])]);
+
+        $this->getJson('/api/client/thanh-toan/cau-hinh')->assertJsonPath('data.enabled', false);
+        $this->artisan('auto:giaodich')->assertFailed();
+        Http::assertSentCount(1);
+        config(['services.sepay.api_token' => 'fixture-second-token']);
+        $this->getJson('/api/client/thanh-toan/cau-hinh')->assertJsonPath('data.enabled', true);
+        Http::assertSentCount(2);
     }
 
     public function test_signed_sandbox_webhook_and_poll_share_the_same_deduplication_key(): void
@@ -140,6 +209,7 @@ class SepayAutoReconciliationTest extends TestCase
 
     public function test_wrong_signature_and_stale_webhook_timestamp_do_not_contact_provider(): void
     {
+        config(['services.sepay.bank_account_id' => '']);
         [$order] = $this->pendingOrder();
         $this->signedWebhook($order, Carbon::now()->timestamp, 'incorrect-secret')->assertUnauthorized();
         $this->signedWebhook($order, Carbon::now()->subMinutes(6)->timestamp)->assertUnauthorized();

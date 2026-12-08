@@ -20,13 +20,17 @@ final class SepayPaymentConfig
 
     public static function enabled(): bool
     {
+        return self::configured() && Str::isUuid(self::bankAccountId());
+    }
+
+    public static function configured(): bool
+    {
         $mode = self::mode();
 
         if (!config('services.sepay.checkout_enabled') || $mode === self::OFF || self::apiBaseUrl() === null
             || ($mode === self::SANDBOX && !config('services.sepay.demo_catalog'))
             || self::token() === '' || strlen(self::webhookSecret()) < 32
-            || !preg_match('/\A[0-9]{1,34}\z/', self::account())
-            || !Str::isUuid(self::bankAccountId())) {
+            || !preg_match('/\A[0-9]{1,34}\z/', self::account())) {
             return false;
         }
 
@@ -39,7 +43,7 @@ final class SepayPaymentConfig
     {
         $expected = match (self::mode()) {
             self::LIVE => 'https://userapi.sepay.vn',
-            self::SANDBOX => 'https://userapi-sandbox.sepay.vn',
+            self::SANDBOX => SepaySandboxAccountLookup::ORIGIN,
             default => null,
         };
         $configured = rtrim(trim((string) config('services.sepay.api_base_url')), '/');
@@ -64,7 +68,16 @@ final class SepayPaymentConfig
 
     public static function bankAccountId(): string
     {
-        return strtolower(trim((string) config('services.sepay.bank_account_id')));
+        $configured = trim((string) config('services.sepay.bank_account_id'));
+        if ($configured !== '' || self::mode() !== self::SANDBOX) {
+            return strtolower($configured);
+        }
+
+        if (!self::configured()) {
+            return '';
+        }
+
+        return app(SepaySandboxAccountLookup::class)->resolve(self::account(), self::token());
     }
 
     public static function bankBrand(): string

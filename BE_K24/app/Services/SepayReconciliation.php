@@ -19,8 +19,12 @@ final class SepayReconciliation
             return false;
         }
 
+        $accountId = SepayPaymentConfig::bankAccountId();
+        if ($accountId === '') {
+            return false;
+        }
         $query = [
-            'bank_account_id' => SepayPaymentConfig::bankAccountId(),
+            'bank_account_id' => $accountId,
             'transfer_type' => 'in',
             'amount_in_min' => 1,
             'transaction_date_sort' => 'desc',
@@ -34,7 +38,7 @@ final class SepayReconciliation
 
         try {
             return Cache::lock('sepay:poll-transactions:'.SepayPaymentConfig::mode(), 180)
-                ->get(function () use ($query) {
+                ->get(function () use ($query, $accountId) {
                     for ($page = 1; $page <= 10; $page++) {
                         $data = $this->fetchPage($query + ['page' => $page]);
                         if ($data === null) {
@@ -43,7 +47,7 @@ final class SepayReconciliation
 
                         foreach ($data['data'] as $item) {
                             if (is_array($item)) {
-                                $this->reconcile($item);
+                                $this->reconcile($item, $accountId);
                             }
                         }
 
@@ -78,9 +82,13 @@ final class SepayReconciliation
             return false;
         }
 
+        $accountId = SepayPaymentConfig::bankAccountId();
+        if ($accountId === '') {
+            return false;
+        }
         $data = $this->fetchPage([
             'reference_number' => $reference,
-            'bank_account_id' => SepayPaymentConfig::bankAccountId(),
+            'bank_account_id' => $accountId,
             'transfer_type' => 'in',
             'per_page' => 20,
         ]);
@@ -89,7 +97,7 @@ final class SepayReconciliation
         }
 
         $candidates = array_values(array_filter($data['data'], fn ($item) => is_array($item)
-            && $this->isTargetTransaction($item)
+            && $this->isTargetTransaction($item, $accountId)
             && ($item['reference_number'] ?? null) === $reference
             && ($item['transaction_date'] ?? null) === $payload['transactionDate']
             && (int) $item['amount_in'] === $payload['transferAmount']));
@@ -97,7 +105,7 @@ final class SepayReconciliation
             return false;
         }
 
-        return $this->reconcile($candidates[0]);
+        return $this->reconcile($candidates[0], $accountId);
     }
 
     private function fetchPage(array $query): ?array
@@ -122,10 +130,10 @@ final class SepayReconciliation
         return $data;
     }
 
-    private function reconcile(array $item): bool
+    private function reconcile(array $item, string $accountId): bool
     {
         $id = $item['id'] ?? null;
-        if (!$this->isTargetTransaction($item) || !is_string($id) || !Str::isUuid($id)) {
+        if (!$this->isTargetTransaction($item, $accountId) || !is_string($id) || !Str::isUuid($id)) {
             return false;
         }
 
@@ -211,7 +219,7 @@ final class SepayReconciliation
         }
     }
 
-    private function isTargetTransaction(array $item): bool
+    private function isTargetTransaction(array $item, string $accountId): bool
     {
         $amount = $item['amount_in'] ?? null;
         $id = $item['bank_account_id'] ?? null;
@@ -220,7 +228,7 @@ final class SepayReconciliation
             && (is_int($amount) || (is_string($amount) && ctype_digit($amount)))
             && filter_var($amount, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) !== false
             && ($item['account_number'] ?? null) === SepayPaymentConfig::account()
-            && is_string($id) && strtolower($id) === SepayPaymentConfig::bankAccountId();
+            && is_string($id) && strtolower($id) === $accountId;
     }
 
     private function orderCode(array $item): ?string

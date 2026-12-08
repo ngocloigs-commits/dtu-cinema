@@ -20,7 +20,7 @@ final class SepayPaymentController
 
     public function webhook(Request $request, SepayReconciliation $reconciliation): JsonResponse
     {
-        if (!SepayPaymentConfig::enabled()) {
+        if (!SepayPaymentConfig::configured()) {
             return response()->json(['success' => false], 503);
         }
         if (!$request->isJson()) {
@@ -47,6 +47,9 @@ final class SepayPaymentController
         }
         if (!is_array($payload) || array_is_list($payload)) {
             return response()->json(['success' => false], 422);
+        }
+        if (!SepayPaymentConfig::enabled()) {
+            return response()->json(['success' => false], 503);
         }
 
         // SePay's dashboard sample uses ID 0 and has no bank transaction to reconcile.
