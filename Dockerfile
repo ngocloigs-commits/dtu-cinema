@@ -3,7 +3,8 @@ WORKDIR /build
 COPY FE_K24/package.json FE_K24/package-lock.json ./
 RUN npm ci
 COPY FE_K24/ .
-RUN VITE_API_BASE_URL=/api npm run build
+ARG VITE_GOOGLE_CLIENT_ID=""
+RUN VITE_API_BASE_URL=/api VITE_GOOGLE_CLIENT_ID="$VITE_GOOGLE_CLIENT_ID" npm run build
 
 FROM php:8.3-apache
 
